@@ -134,7 +134,7 @@ void buildControls(){
 }
 // Depth history is stored in raw transducer metres, so changing calibration
 // consistently reprojects the entire visible history. No network offset is added.
-constexpr int GW=410, GH=104, HIST=1204;
+constexpr int GW=410, GH=122, HIST=1204;
 struct DepthPoint {uint32_t at;float raw;};
 DepthPoint history[HIST]={};unsigned histNext=0,histCount=0;
 uint32_t lastDepthSample=0,lastGraphDraw=0;
@@ -203,11 +203,8 @@ void buildSpeedDepth(){
  depthInfo=text(p,"SET KEEL OFFSET",&inter_16,240,327,0xa1b5c9);
  graphPixels=(lv_color_t*)heap_caps_malloc(GW*GH*sizeof(lv_color_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
  if(graphPixels){graph=lv_canvas_create(p);lv_canvas_set_buffer(graph,graphPixels,GW,GH,LV_IMG_CF_TRUE_COLOR);lv_obj_set_pos(graph,60,339);lv_canvas_fill_bg(graph,lv_color_hex(0x071722),LV_OPA_COVER);lv_obj_clear_flag(graph,LV_OBJ_FLAG_CLICKABLE);}
- for(int i=0;i<4;i++)axis[i]=text(p,"--",&inter_16,29,344+i*33,0xabc4d5);
- graphInfo=text(p,"3 min | Auto range",&inter_16,240,450,0xa1b5c9);
- auto b=depthButton(p,"^  DEPTH SETTINGS",36,461,408,18,openDepth);lv_obj_set_height(b,18);
- // Use a compact text label rather than a clipped 24px button at the edge.
- auto l=lv_obj_get_child(b,0);lv_obj_set_style_text_font(l,&inter_16,0);lv_obj_center(l);
+ for(int i=0;i<4;i++){int y=339+i*(GH-1)/3;if(y<345)y=345;if(y>455)y=455;axis[i]=text(p,"--",&inter_16,29,y,0xabc4d5);}
+ graphInfo=text(p,"3 min | Auto range",&inter_16,240,470,0xa1b5c9);
 }
 void captureDepth(uint32_t now,float raw){
  if(histCount&&uint32_t(now-lastDepthSample)<500)return;
@@ -242,7 +239,7 @@ void renderDepth(uint32_t now,float sog,float raw){
  // Strict next 5m boundary; keep the whole visible history in range.
  float scale=fmaxf(10,5*(floorf(deepest/5)+1));
  for(int i=0;i<4;i++){snprintf(b,sizeof b,"%.1f",scale*i/3);lv_label_set_text(axis[i],b);}
- snprintf(b,sizeof b,"%d min | 0-%.0f m AUTO",historyMinutes,scale);lv_label_set_text(graphInfo,b);center(graphInfo,450);
+ snprintf(b,sizeof b,"%d min | 0-%.0f m AUTO",historyMinutes,scale);lv_label_set_text(graphInfo,b);center(graphInfo,470);
  if(!graphPixels)return;
  // Fill under the seabed; the fill is red ONLY at <=1m clearance.
  // The vertical scale increases downward. Missing samples remain gaps.
