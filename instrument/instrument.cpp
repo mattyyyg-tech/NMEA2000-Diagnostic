@@ -247,8 +247,8 @@ void renderDepth(uint32_t now,float sog,float raw,bool held,uint32_t age){
  // wider than one second of history. This avoids fabricating lost depth data.
  int previous=-1;int maxGap=int(1000u*(GW-1)/span)+1;
  for(int x=0;x<GW;x++){if(gap[x]&&!isfinite(bins[x])){previous=-1;continue;}if(isfinite(bins[x])){if(previous>=0&&x-previous<=maxGap){float z0=bins[previous],z1=bins[x];for(int k=previous+1;k<x;k++)if(!gap[k])bins[k]=z0+(z1-z0)*float(k-previous)/float(x-previous);}previous=x;}}
- // Strict next 5m boundary; keep the whole visible history in range.
- float scale=fmaxf(10,5*(floorf(deepest/5)+1));
+ // Smallest five-metre range that contains all visible depth samples.
+ float scale=fmaxf(5.0f,5.0f*ceilf(deepest/5.0f));
  for(int i=0;i<4;i++){snprintf(b,sizeof b,"%.1f",scale*i/3);lv_label_set_text(axis[i],b);}
  snprintf(b,sizeof b,"%d min | 0-%.0f m AUTO",historyMinutes,scale);lv_label_set_text(graphInfo,b);center(graphInfo,470);
  if(!graphPixels)return;
