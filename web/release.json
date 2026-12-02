@@ -1,9 +1,9 @@
 {
   "approved": true,
   "hardware_tested": false,
-  "version": "V0.2 build #5",
-  "source_workflow_run": 46805192724,
-  "sha256": "8148c21b71970fc25b1e1ef5ad5df9deabd85b1b058a600a56616007240403a7",
+  "version": "V0.3",
+  "source_workflow_run": 46823710193,
+  "sha256": "1322bc727e7accd2cbda6fc062ec8fa45396f34755df874395221da95576259e",
   "flash_offset": 0,
   "device": "Waveshare ESP32-S3 4-inch Rev 4.0"
 }
