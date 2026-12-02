@@ -1,0 +1,70 @@
+name: Recover verified Marine Instruments V0.3 publication
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/recover-instrument-v03.yml'
+permissions:
+  contents: write
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Verify exact source and successful build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --exit-code 00c346d0e54c5cd92b68523f9003bbaac8647659 HEAD -- instrument
+          test "$(gh run view 46843567508 --json headSha --jq .headSha)" = "00c346d0e54c5cd92b68523f9003bbaac8647659"
+          gh run view 46843567508 --json jobs --jq '.jobs[] | select(.name=="build") | .conclusion' | grep -x success
+      - uses: actions/download-artifact@v4
+        with:
+          name: four-screen-instrument-v03
+          run-id: 46843567508
+          github-token: ${{ github.token }}
+          path: recovered-instrument
+      - name: Verify flash image and manifest
+        run: |
+          cd recovered-instrument
+          sha256sum -c SHA256SUMS.txt
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          m=json.loads(Path('manifest.json').read_text())
+          assert m['version']=='0.3'
+          assert m['builds'][0]['chipFamily']=='ESP32-S3'
+          assert m['builds'][0]['parts']==[{'path':'instrument-full.bin?v=03','offset':0}]
+          b=Path('instrument-full.bin').read_bytes()
+          assert 0x100000<len(b)<16*1024*1024
+          assert b[0]==0xe9 and b[0x8000:0x8002]==bytes.fromhex('aa50') and b[0x100000]==0xe9
+          PY
+          cd ..
+          mkdir -p web/instrument
+          cp recovered-instrument/* web/instrument/
+          cp instrument/index.html web/instrument/index.html
+      - name: Commit recovered release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/instrument
+          if ! git diff --cached --quiet; then
+            git commit -m "Recover verified Marine Instruments V0.3 binary"
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - uses: actions/deploy-pages@v4
