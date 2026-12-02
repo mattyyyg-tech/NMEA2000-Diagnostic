@@ -24,7 +24,9 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web
+      - name: Allow uploaded artifact metadata to settle
+        run: sleep 12
       - uses: actions/deploy-pages@v4
         id: deployment
 
-# Redeploy the verified V0.4 release from main.
+# Redeploy the verified Marine Instruments V0.9 release from main.
