@@ -40,13 +40,13 @@ This firmware replaces your existing Bailey gauge program. It may not work corre
 <input type="checkbox" id="ack">
 I understand the risk, have disconnected the marine network, and have a way to restore my original firmware.
 </label>
-<esp-web-install-button id="flash" manifest="manifest.json?v=06" hidden></esp-web-install-button>
+<esp-web-install-button id="flash" manifest="manifest.json?v=07" hidden></esp-web-install-button>
 <p><small>Use Chrome or Microsoft Edge on a desktop computer, with a USB data cable. Select your ESP32-S3 USB port when asked.</small></p>
 <p><a href="diagnostic-full.bin" download>Download experimental firmware binary</a></p>
 <p><a href="manifest.json">View ESP Web Tools installation manifest</a></p>
 </div>
 <p id="unavailable">The installer will activate only when the firmware binary has been published and checked.</p>
-</section><section><h2>Download SD card log (V0.6)</h2><p>Stop recording on the instrument, close the installer serial connection, and connect USB-C.</p><button id="logs">Download latest log</button><p id="logstatus"></p></section>
+</section><section><h2>Download SD card log (V0.7)</h2><p>Stop recording on the instrument, close the installer serial connection, and connect USB-C.</p><button id="logs">Download latest log</button><p id="logstatus"></p></section>
 <footer>
 <a href="https://github.com/mattyyyg-tech/NMEA2000-Diagnostic/actions">GitHub build status</a>
  · <a href="LICENSE.md">Upstream licence (noncommercial)</a>
@@ -58,7 +58,7 @@ const status = document.getElementById('status');
 document.getElementById('ack').addEventListener('change', e => {
  document.getElementById('flash').hidden = !e.target.checked;
 });
-fetch('release.json?v=06', {cache:'no-store'}).then(r => {
+fetch('release.json?v=07', {cache:'no-store'}).then(r => {
  if (!r.ok) throw new Error('Release metadata unavailable');
  return r.json();
 }).then(release => {
