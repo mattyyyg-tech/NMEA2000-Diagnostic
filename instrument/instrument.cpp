@@ -130,13 +130,14 @@ void instrument_receive(uint32_t p,const uint8_t* b,int len){
  else if(p==128267&&len>=5){auto d=u32(b+1);store(live.depth,d*.01f,0,0,d<0xfffffffeu);}
  portEXIT_CRITICAL(&mux);
 }
+bool save_instrument_range(int s){Preferences p;if(!p.begin("windradar",false))return false;bool ok=p.putUChar("range",screen_configs[s].graph_time_range)==1;p.end();return ok;}
 void instrument_begin(){
  WiFi.persistent(false);WiFi.softAPdisconnect(true);WiFi.disconnect(true);WiFi.mode(WIFI_OFF);
  Set_Backlight(100);buzzer_mode=1;
  for(int i=0;i<4;i++){pages[i]=lv_obj_create(NULL);lv_obj_clear_flag(pages[i],LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);lv_obj_add_flag(pages[i],LV_OBJ_FLAG_CLICKABLE);lv_obj_set_style_bg_color(pages[i],lv_color_black(),0);lv_obj_set_style_bg_opa(pages[i],LV_OPA_COVER,0);lv_obj_set_style_pad_all(pages[i],0,0);lv_obj_add_event_cb(pages[i],gesture,LV_EVENT_GESTURE,nullptr);}
  ui_Screen1=pages[0];ui_Screen2=pages[1];ui_Screen3=pages[2];ui_Screen4=pages[3];
  screen_configs[2].display_type=DISPLAY_TYPE_ANCHOR;screen_configs[3].display_type=DISPLAY_TYPE_AIS;
- screen_configs[3].graph_time_range=AIS_RANGE_2NM;strcpy(screen_configs[3].number_bg_color,"#001020");
+ screen_configs[3].graph_time_range=AIS_RANGE_2NM;{Preferences p;if(p.begin("windradar",true)){uint8_t r=p.getUChar("range",AIS_RANGE_2NM);if(r<=AIS_RANGE_20NM)screen_configs[3].graph_time_range=r;p.end();}}strcpy(screen_configs[3].number_bg_color,"#001020");
  makeFace();buildDial(0);buildDial(1);
  anchor_display_create(2);ais_display_create(3);
  aisMode=text(pages[3],"NORTH UP - NO HEADING",&inter_16,240,12,0xffbb45);
@@ -144,6 +145,7 @@ void instrument_begin(){
  lv_scr_load(pages[0]);enable_nmea2000();
 }
 void instrument_poll(){
+ ais_display_poll();
  static uint32_t last=0,lastAnchor=0;
  uint32_t now=millis();if(now-last<150)return;last=now;
  Nav n;portENTER_CRITICAL(&mux);n=live;portEXIT_CRITICAL(&mux);
