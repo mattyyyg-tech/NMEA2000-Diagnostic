@@ -220,12 +220,17 @@ void renderDepth(uint32_t now,float sog,float raw,bool held,uint32_t age){
  float offset=offsetTenths*.1f,clearance=isfinite(raw)&&offsetSet?raw+offset:NAN;
  if(isfinite(clearance))snprintf(b,sizeof b,"%.1f m",clearance);else strcpy(b,"--");
  lv_label_set_text(depthValue,b);center(depthValue,282);
- lv_obj_set_style_text_color(depthValue,lv_color_hex(isfinite(clearance)&&clearance<=1?0xff3838:held?0xffbb45:0xffffff),0);
- if(!offsetSet)snprintf(b,sizeof b,"SET KEEL OFFSET%s",held?" | LAST DATA":"");
+ // A short dropout is visually indistinguishable from the last live reading.
+ // After five seconds, alternate amber with the normal colour at 1 Hz.
+ bool stale=held&&age>=5000;
+ uint32_t normalColor=isfinite(clearance)&&clearance<=1?0xff3838:0xffffff;
+ bool amberPhase=stale&&(((age-5000)/500)%2==0);
+ lv_obj_set_style_text_color(depthValue,lv_color_hex(amberPhase?0xffbb45:normalColor),0);
+ if(!offsetSet)snprintf(b,sizeof b,"SET KEEL OFFSET%s",stale?" | LAST DATA":"");
  else if(!isfinite(raw))snprintf(b,sizeof b,"WAITING FOR DEPTH");
- else if(held)snprintf(b,sizeof b,"LAST DEPTH | %lu s ago | %+.1f m",(unsigned long)(age/1000),offset);
+ else if(stale)snprintf(b,sizeof b,"LAST DEPTH | %lu s ago | %+.1f m",(unsigned long)(age/1000),offset);
  else snprintf(b,sizeof b,"Raw %.1f m | Offset %+.1f m",raw,offset);
- lv_obj_set_style_text_color(depthInfo,lv_color_hex(held?0xffbb45:0xa1b5c9),0);
+ lv_obj_set_style_text_color(depthInfo,lv_color_hex(stale?0xffbb45:0xa1b5c9),0);
  lv_label_set_text(depthInfo,b);center(depthInfo,327);
  if(uint32_t(now-lastGraphDraw)<500&&lastGraphDraw)return;lastGraphDraw=now;
  uint32_t span=uint32_t(historyMinutes)*60000u;

@@ -44,13 +44,13 @@ jobs:
           Path('out/SHA256SUMS.txt').write_text(sha+'  instrument-full.bin\n')
           for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
               shutil.copyfile(Path('upstream')/n,Path('out')/n)
-          Path('out/manifest.json').write_text(json.dumps({'name':'Six-screen Marine Instruments (experimental)','version':'0.8','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=08','offset':0}]}]},indent=2))
+          Path('out/manifest.json').write_text(json.dumps({'name':'Six-screen Marine Instruments (experimental)','version':'0.9','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=09','offset':0}]}]},indent=2))
           print('Verified SHA256:',sha)
           PY
           git -C upstream rev-parse HEAD > out/upstream-commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: six-screen-instrument-v08
+          name: six-screen-instrument-v09
           path: out/
           if-no-files-found: error
   publish:
@@ -70,7 +70,7 @@ jobs:
         run: git diff --exit-code "$GITHUB_SHA" HEAD -- instrument .github/workflows/instrument.yml
       - uses: actions/download-artifact@v4
         with:
-          name: six-screen-instrument-v08
+          name: six-screen-instrument-v09
           path: web/instrument
       - name: Verify and prepare separate installer
         run: |
@@ -92,7 +92,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add web/instrument web/index.html
           if ! git diff --cached --quiet; then
-            git commit -m "Publish six-screen marine instruments V0.8"
+            git commit -m "Publish six-screen marine instruments V0.9"
             git push origin HEAD:main
           fi
       - uses: actions/configure-pages@v5
