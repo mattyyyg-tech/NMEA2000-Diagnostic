@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <WiFi.h>
 #include <lvgl.h>
 #include <driver/twai.h>
 #include "nmea2000_config.h"
@@ -23,7 +24,19 @@ static void back(lv_event_t*){selected=-1;lv_scr_load(list);}
 static void click(lv_event_t* e){selected=int(intptr_t(lv_event_get_user_data(e)));lv_scr_load(detail);last=0;}
 static lv_obj_t* label(lv_obj_t* parent,const char* s){auto l=lv_label_create(parent);lv_label_set_text(l,s);return l;}
 static void addrow(const char* name,int index){auto b=lv_btn_create(body);lv_obj_set_size(b,440,48);lv_obj_add_event_cb(b,click,LV_EVENT_CLICKED,(void*)intptr_t(index));auto n=label(b,name);lv_obj_set_width(n,265);lv_label_set_long_mode(n,LV_LABEL_LONG_DOT);lv_obj_align(n,LV_ALIGN_LEFT_MID,0,0);auto v=label(b,"NO DATA");lv_obj_align(v,LV_ALIGN_RIGHT_MID,0,0);labels.push_back(v);}
-void diagnostic_begin(){frames.reserve(512); list=lv_obj_create(NULL);detail=lv_obj_create(NULL);status=label(list,"NMEA 2000 - starting");lv_obj_align(status,LV_ALIGN_TOP_MID,0,10);body=lv_obj_create(list);lv_obj_set_size(body,480,435);lv_obj_align(body,LV_ALIGN_BOTTOM_MID,0,0);lv_obj_set_flex_flow(body,LV_FLEX_FLOW_COLUMN);for(unsigned i=0;i<sizeof(defs)/sizeof(*defs);i++)addrow(defs[i].name,i);auto b=lv_btn_create(detail);lv_obj_set_size(b,100,40);lv_obj_align(b,LV_ALIGN_TOP_LEFT,5,5);lv_obj_center(label(b,"BACK"));lv_obj_add_event_cb(b,back,LV_EVENT_CLICKED,NULL);lv_scr_load(list);twai_general_config_t g=TWAI_GENERAL_CONFIG_DEFAULT((gpio_num_t)CAN_TX_PIN,(gpio_num_t)CAN_RX_PIN,TWAI_MODE_LISTEN_ONLY);g.tx_queue_len=0;g.rx_queue_len=256;twai_timing_config_t t=TWAI_TIMING_CONFIG_250KBITS();twai_filter_config_t a=TWAI_FILTER_CONFIG_ACCEPT_ALL();ready=twai_driver_install(&g,&t,&a)==ESP_OK&&twai_start()==ESP_OK;}
+static lv_obj_t* wifiText=nullptr;
+static void wifiToggle(lv_event_t*) {
+  if(WiFi.getMode()!=WIFI_OFF) {
+    WiFi.softAPdisconnect(true);
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+  } else {
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(false);
+  }
+  lv_label_set_text(wifiText,WiFi.getMode()==WIFI_OFF?"Wi-Fi OFF":"Wi-Fi ON");
+}
+void diagnostic_begin(){WiFi.persistent(false);WiFi.softAPdisconnect(true);WiFi.disconnect(true);WiFi.mode(WIFI_OFF);frames.reserve(512); list=lv_obj_create(NULL);detail=lv_obj_create(NULL);status=label(list,"NMEA 2000 - starting");lv_obj_align(status,LV_ALIGN_TOP_MID,0,8);auto wifiButton=lv_btn_create(list);lv_obj_set_size(wifiButton,130,36);lv_obj_align(wifiButton,LV_ALIGN_TOP_RIGHT,-8,32);wifiText=label(wifiButton,"Wi-Fi OFF");lv_obj_center(wifiText);lv_obj_add_event_cb(wifiButton,wifiToggle,LV_EVENT_CLICKED,nullptr);body=lv_obj_create(list);lv_obj_set_size(body,480,400);lv_obj_align(body,LV_ALIGN_BOTTOM_MID,0,0);lv_obj_set_flex_flow(body,LV_FLEX_FLOW_COLUMN);for(unsigned i=0;i<sizeof(defs)/sizeof(*defs);i++)addrow(defs[i].name,i);auto b=lv_btn_create(detail);lv_obj_set_size(b,100,40);lv_obj_align(b,LV_ALIGN_TOP_LEFT,5,5);lv_obj_center(label(b,"BACK"));lv_obj_add_event_cb(b,back,LV_EVENT_CLICKED,NULL);lv_scr_load(list);twai_general_config_t g=TWAI_GENERAL_CONFIG_DEFAULT((gpio_num_t)CAN_TX_PIN,(gpio_num_t)CAN_RX_PIN,TWAI_MODE_LISTEN_ONLY);g.tx_queue_len=0;g.rx_queue_len=256;twai_timing_config_t t=TWAI_TIMING_CONFIG_250KBITS();twai_filter_config_t a=TWAI_FILTER_CONFIG_ACCEPT_ALL();ready=twai_driver_install(&g,&t,&a)==ESP_OK&&twai_start()==ESP_OK;}
 void diagnostic_poll(){twai_message_t m;for(int k=0;ready&&k<128&&twai_receive(&m,0)==ESP_OK;k++){if(!m.extd||m.rtr||m.data_length_code>8)continue;Frame f={};f.id=m.identifier;f.p=pgn(f.id);f.src=f.id&255;f.dst=((f.id>>16)&255)<240?(f.id>>8)&255:255;f.n=m.data_length_code;f.at=millis();memcpy(f.b,m.data,f.n);if(!assemble(f))continue;f.ref=f.p==130306&&f.n>5?f.b[5]&7:255;f.instance=(f.p==127505||f.p==127488||f.p==127508||f.p==127489||f.p==127493)&&f.n?(f.p==127505?f.b[0]&15:f.b[0]):255;auto it=std::find_if(frames.begin(),frames.end(),[&](const Frame& x){return x.p==f.p&&x.src==f.src&&x.dst==f.dst&&x.ref==f.ref&&x.instance==f.instance;});if(it!=frames.end()){f.count=it->count+1;*it=f;}else if(frames.size()<512){f.count=1;frames.push_back(f);}else dropped++;}
 if(millis()-last<500)return;last=millis();char s[128];twai_status_info_t st={};if(ready)twai_get_status_info(&st);snprintf(s,sizeof s,"%s | %u streams | lost %lu",ready?"LISTEN ONLY":"CAN FAILED",unsigned(frames.size()),(unsigned long)(dropped+st.rx_missed_count+st.rx_overrun_count));lv_label_set_text(status,s);const int N=sizeof(defs)/sizeof(*defs);for(auto& f:frames){bool known=false;for(auto& d:defs)if(d.p==f.p)known=true;if(!known&&std::find(unknown.begin(),unknown.end(),f.p)==unknown.end()&&unknown.size()<100){unknown.push_back(f.p);snprintf(s,sizeof s,"PGN %lu (raw)",(unsigned long)f.p);addrow(s,N+unknown.size()-1);}}
 for(unsigned i=0;i<labels.size();i++){bool ok=false;strcpy(s,"NO DATA");for(auto& f:frames){if(!fresh(f))continue;if(i<N?match(defs[i],f):f.p==unknown[i-N]){int64_t r;if(i>=N||!defs[i].len){strcpy(s,"RAW RX");ok=true;break;}if(value(defs[i],f,r)){auto& d=defs[i];snprintf(s,sizeof s,"%.3g %s",(r*d.scale+d.offset)*d.factor,d.display);ok=true;break;}}}lv_label_set_text(labels[i],s);lv_obj_set_style_text_color(labels[i],lv_color_hex(ok?0x44ee77:0xff5555),0);}
