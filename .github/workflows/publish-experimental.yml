@@ -1,9 +1,9 @@
 name: Publish verified experimental firmware to installer
 on:
-  workflow_dispatch:
-  push:
-    paths:
-      - '.github/workflows/publish-experimental.yml'
+  workflow_run:
+    workflows: ['Build diagnostic firmware']
+    types: [completed]
+    branches: [main]
 permissions:
   contents: write
   actions: read
@@ -14,18 +14,19 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == 'eee8e3c79fd2c2ee932eed88fc9e370cd5efc898'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Download successful build #5
+      - name: Download approved V0.3 build
         uses: actions/download-artifact@v4
         with:
           name: experimental-firmware
           repository: mattyyyg-tech/NMEA2000-Diagnostic
-          run-id: 46805192724
+          run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
           path: release-artifact
       - name: Verify merged image and prepare web release
@@ -35,7 +36,7 @@ jobs:
           import hashlib, json, shutil
           from pathlib import Path
           src = Path('release-artifact/out/diagnostic-full.bin')
-          expected = '8148c21b71970fc25b1e1ef5ad5df9deabd85b1b058a600a56616007240403a7'
+          expected = Path('release-artifact/out/SHA256SUMS.txt').read_text().split()[0]
           assert src.is_file(), 'Full firmware image missing'
           data = src.read_bytes()
           digest = hashlib.sha256(data).hexdigest()
@@ -50,7 +51,7 @@ jobs:
               shutil.copyfile(Path('release-artifact/upstream')/name, root/name)
           manifest = {
             'name': 'NMEA 2000 Diagnostic Experimental',
-            'version': '0.2-build5',
+            'version': '0.3',
             'new_install_prompt_erase': True,
             'builds': [{'chipFamily': 'ESP32-S3',
                         'parts': [{'path': 'diagnostic-full.bin', 'offset': 0}]}],
@@ -58,8 +59,8 @@ jobs:
           release = {
             'approved': True,
             'hardware_tested': False,
-            'version': 'V0.2 build #5',
-            'source_workflow_run': 46805192724,
+            'version': 'V0.3',
+            'source_workflow_run': ${{ github.event.workflow_run.id }},
             'sha256': digest,
             'flash_offset': 0,
             'device': 'Waveshare ESP32-S3 4-inch Rev 4.0',
@@ -77,7 +78,7 @@ jobs:
           if git diff --staged --quiet; then
             echo "Release files already present"
           else
-            git commit -m "Publish verified experimental V0.2 build #5 for ESP32-S3"
+            git commit -m "Publish verified experimental V0.3 for ESP32-S3"
             git push origin HEAD:main
           fi
       - uses: actions/configure-pages@v5
