@@ -24,3 +24,12 @@ patched = 'void diagnostic_begin();\nvoid diagnostic_poll();\n' + s[:marker.star
 p.write_text(patched, encoding='utf-8')
 shutil.copy2(decoder, p.parent / 'diagnostic.cpp')
 print('SUCCESS: diagnostic patch applied', flush=True)
+
+# Enable the larger diagnostic font in the shared LVGL configuration.
+configs = list((p.parent.parent).rglob('lv_conf.h'))
+for config in configs:
+    original = config.read_text(encoding='utf-8-sig')
+    updated = re.sub(r'(?m)^(\s*#\s*define\s+LV_FONT_MONTSERRAT_20\s+)0\b', r'\g<1>1', original)
+    if updated != original:
+        config.write_text(updated, encoding='utf-8')
+        print('Enabled 20px font:', config, flush=True)
