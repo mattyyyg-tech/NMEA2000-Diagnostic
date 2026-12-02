@@ -1,13 +1,13 @@
 {
   "name": "NMEA 2000 Diagnostic Experimental",
-  "version": "0.7",
+  "version": "0.8",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "diagnostic-full.bin?v=07",
+          "path": "diagnostic-full.bin?v=08",
           "offset": 0
         }
       ]
