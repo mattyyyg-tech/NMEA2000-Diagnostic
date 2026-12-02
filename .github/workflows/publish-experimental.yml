@@ -1,0 +1,89 @@
+name: Publish verified experimental firmware to installer
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/publish-experimental.yml'
+permissions:
+  contents: write
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download successful build #5
+        uses: actions/download-artifact@v4
+        with:
+          name: experimental-firmware
+          repository: mattyyyg-tech/NMEA2000-Diagnostic
+          run-id: 46805192724
+          github-token: ${{ github.token }}
+          path: release-artifact
+      - name: Verify merged image and prepare web release
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib, json, shutil
+          from pathlib import Path
+          src = Path('release-artifact/out/diagnostic-full.bin')
+          expected = '8148c21b71970fc25b1e1ef5ad5df9deabd85b1b058a600a56616007240403a7'
+          assert src.is_file(), 'Full firmware image missing'
+          data = src.read_bytes()
+          digest = hashlib.sha256(data).hexdigest()
+          assert digest == expected, 'Firmware SHA256 mismatch'
+          assert 0x100000 < len(data) < 16 * 1024 * 1024, 'Unexpected firmware size'
+          assert data[0] == 0xe9, 'Missing ESP32-S3 bootloader at 0'
+          assert data[0x8000:0x8002] == bytes.fromhex('aa50'), 'Missing partition table at 0x8000'
+          assert data[0x100000] == 0xe9, 'Missing ESP32-S3 app at 0x100000'
+          root = Path('web')
+          shutil.copyfile(src, root/'diagnostic-full.bin')
+          for name in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
+              shutil.copyfile(Path('release-artifact/upstream')/name, root/name)
+          manifest = {
+            'name': 'NMEA 2000 Diagnostic Experimental',
+            'version': '0.2-build5',
+            'new_install_prompt_erase': True,
+            'builds': [{'chipFamily': 'ESP32-S3',
+                        'parts': [{'path': 'diagnostic-full.bin', 'offset': 0}]}],
+          }
+          release = {
+            'approved': True,
+            'hardware_tested': False,
+            'version': 'V0.2 build #5',
+            'source_workflow_run': 46805192724,
+            'sha256': digest,
+            'flash_offset': 0,
+            'device': 'Waveshare ESP32-S3 4-inch Rev 4.0',
+          }
+          (root/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+          (root/'release.json').write_text(json.dumps(release,indent=2)+'\n')
+          print('Verified SHA256:',digest,'Size:',len(data),flush=True)
+          PY
+      - name: Commit installer firmware to repository
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/diagnostic-full.bin web/manifest.json web/release.json web/LICENSE.md web/THIRD-PARTY-NOTICES.md
+          if git diff --staged --quiet; then
+            echo "Release files already present"
+          else
+            git commit -m "Publish verified experimental V0.2 build #5 for ESP32-S3"
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - name: Deploy firmware installer
+        uses: actions/deploy-pages@v4
+        id: deployment
