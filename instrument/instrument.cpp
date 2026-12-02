@@ -19,7 +19,7 @@ namespace {
 constexpr float RAD=0.017453292519943295f, KNOTS=1.94384449f;
 constexpr int C=240, W=480;
 struct Sample { float a=NAN,b=NAN,c=NAN; uint32_t at=0; bool valid=false; };
-struct Nav { Sample wind,gps,heading,variation,position,depth,waterSpeed; };
+struct Nav { Sample wind,gps,heading,variation,position,depth,lastGoodDepth,waterSpeed; };
 Nav live;
 uint32_t lastEngineRun=0;bool engineRunSeen=false;
 portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
@@ -213,17 +213,19 @@ void captureDepth(uint32_t now,float raw){
  if(histCount&&uint32_t(now-lastDepthSample)<500)return;
  lastDepthSample=now;history[histNext]={now,raw};histNext=(histNext+1)%HIST;if(histCount<HIST)histCount++;
 }
-void renderDepth(uint32_t now,float sog,float raw){
+void renderDepth(uint32_t now,float sog,float raw,bool held,uint32_t age){
  char b[72];
  if(isfinite(sog))snprintf(b,sizeof b,"%.1f",sog*KNOTS);else strcpy(b,"--");lv_label_set_text(sogValue,b);center(sogValue,91);
  lv_bar_set_value(speedBar,isfinite(sog)?int(fminf(120,sog*KNOTS*10)):0,LV_ANIM_OFF);
  float offset=offsetTenths*.1f,clearance=isfinite(raw)&&offsetSet?raw+offset:NAN;
  if(isfinite(clearance))snprintf(b,sizeof b,"%.1f m",clearance);else strcpy(b,"--");
  lv_label_set_text(depthValue,b);center(depthValue,282);
- lv_obj_set_style_text_color(depthValue,lv_color_hex(isfinite(clearance)&&clearance<=1?0xff3838:0xffffff),0);
- if(!offsetSet)snprintf(b,sizeof b,"SET KEEL OFFSET | Raw %.1f m",raw);
- else if(!isfinite(raw))snprintf(b,sizeof b,"NO DEPTH / OUT OF RANGE");
+ lv_obj_set_style_text_color(depthValue,lv_color_hex(isfinite(clearance)&&clearance<=1?0xff3838:held?0xffbb45:0xffffff),0);
+ if(!offsetSet)snprintf(b,sizeof b,"SET KEEL OFFSET%s",held?" | LAST DATA":"");
+ else if(!isfinite(raw))snprintf(b,sizeof b,"WAITING FOR DEPTH");
+ else if(held)snprintf(b,sizeof b,"LAST DEPTH | %lu s ago | %+.1f m",(unsigned long)(age/1000),offset);
  else snprintf(b,sizeof b,"Raw %.1f m | Offset %+.1f m",raw,offset);
+ lv_obj_set_style_text_color(depthInfo,lv_color_hex(held?0xffbb45:0xa1b5c9),0);
  lv_label_set_text(depthInfo,b);center(depthInfo,327);
  if(uint32_t(now-lastGraphDraw)<500&&lastGraphDraw)return;lastGraphDraw=now;
  uint32_t span=uint32_t(historyMinutes)*60000u;
@@ -427,7 +429,7 @@ void instrument_receive(uint32_t p,const uint8_t* b,int len){
  else if(p==129025&&len>=8){double lat=int32_t(u32(b))*1e-7,lon=int32_t(u32(b+4))*1e-7;store(live.position,lat,lon,0,fabs(lat)<=90&&fabs(lon)<=180);}
  else if(p==128259&&len>=3){auto v=u16(b+1);store(live.waterSpeed,v*.01f,0,0,v<65534);}
  else if(p==127488&&len>=3){auto rpm=u16(b+1);if(rpm<65534&&rpm>400){engineRunSeen=true;lastEngineRun=millis();}}
- else if(p==128267&&len>=5){auto d=u32(b+1);store(live.depth,d*.01f,0,0,d<0xfffffffeu);}
+ else if(p==128267&&len>=5){auto d=u32(b+1);bool valid=d<0xfffffffeu;store(live.depth,valid?d*.01f:NAN,0,0,valid);if(valid)live.lastGoodDepth=live.depth;}
  portEXIT_CRITICAL(&mux);
 }
 bool save_instrument_range(int s){Preferences p;if(!p.begin("windradar",false))return false;bool ok=p.putUChar("range",screen_configs[s].graph_time_range)==1;p.end();return ok;}
@@ -452,6 +454,7 @@ void instrument_poll(){
  static uint32_t last=0,lastAnchor=0;
  uint32_t now=millis();if(brightnessDirty&&now-brightnessChanged>=1200){Preferences p;if(p.begin("winddisplay",false)){p.putUChar("brightness",brightness);p.end();}brightnessDirty=false;}if(now-last<150)return;last=now;
  Nav n;bool motor;portENTER_CRITICAL(&mux);n=live;motor=engineRunSeen&&uint32_t(now-lastEngineRun)<10000;portEXIT_CRITICAL(&mux);
+ now=millis(); // sample timestamp cannot be newer than snapshot clock
  float h=trueHeading(n,now),c=trueCog(n,now),s=fresh(n.gps,now)?n.gps.b:NAN;
  bool wind=fresh(n.wind,now);float aws=wind?n.wind.a:NAN,awa=wind?n.wind.b:NAN;
  float tws=NAN,twa=NAN;const char* why="";
@@ -467,7 +470,12 @@ void instrument_poll(){
  if(lv_scr_act()==pages[1])show(1,tws,twa,why);
  float lat=fresh(n.position,now)?n.position.a:NAN,lon=fresh(n.position,now)?n.position.b:NAN;
  float depth=fresh(n.depth,now)?n.depth.a:NAN;
- captureDepth(now,depth);if(lv_scr_act()==pages[4])renderDepth(now,s,depth);
+ captureDepth(now,depth);
+ // Hold the last valid raw sample for the numeric display only, never for
+ // the history recorder or anchor-watch data. A valid zero is not discarded.
+ bool held=!isfinite(depth)&&n.lastGoodDepth.valid;
+ float shown=held?n.lastGoodDepth.a:depth;
+ if(lv_scr_act()==pages[4])renderDepth(now,s,shown,held,held?uint32_t(now-n.lastGoodDepth.at):0);
  pollPolar(now,n,tws,twa,s,motor);
  // Keep anchor monitoring running even when another page is displayed.
  if(now-lastAnchor>=1000){lastAnchor=now;anchor_display_update(2,lat,lon,c,s,depth);}
