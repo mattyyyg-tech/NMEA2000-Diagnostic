@@ -282,35 +282,117 @@ bool polarRecord=false,polarDirty=false,polarSaveError=false,polarSdError=false;
 int polarMode=0;uint32_t polarLastSample=0,polarLastSave=0,polarLastDraw=0,polarSession=0;
 lv_obj_t *polarCanvas=nullptr,*polarStatus=nullptr,*polarModeLabel=nullptr,*polarRecordLabel=nullptr,*polarCount=nullptr,*polarScaleLabel=nullptr;
 lv_color_t* polarPixels=nullptr;
+// One active rig in RAM. Each rig is stored separately as compact centiknot bins.
+struct CompactPolarBin {uint16_t n,mean,best;};
+struct CompactPolar {uint32_t magic;CompactPolarBin bins[2][PB][PA];};
+static CompactPolar compactPolar;
+constexpr uint32_t RIG_MAGIC=0x52494731;
+int activeRig=-1,draftHead=0,draftMain=0;
+const char* headsails[]={"No. 1","No. 2","No. 3","Asymmetric"};
+const char* mainsails[]={"Full main","1 reef","2 reefs"};
+lv_obj_t *wardrobe=nullptr,*wardrobeStatus=nullptr,*rigLabel=nullptr,*headButtons[4]={},*mainButtons[3]={};
+bool wardrobeOpen=false;
+void rigKey(char* b,int rig){snprintf(b,12,"rig%d",rig);}
+void rigName(char* b,size_t len,int rig){
+ if(rig<0)snprintf(b,len,"UNCLASSIFIED - SWIPE UP");
+ else snprintf(b,len,"%s / %s",headsails[rig/3],mainsails[rig%3]);
+}
 bool persistPolar(){
  if(!polarDirty)return true;
  Preferences p;if(!p.begin("sailpolar",false)){polarSaveError=true;return false;}
- bool ok=p.putBytes("bins1",&polar,sizeof polar)==sizeof polar;p.end();
+ bool ok=false;
+ if(activeRig>=0){
+  compactPolar.magic=RIG_MAGIC;
+  for(int m=0;m<2;m++)for(int w=0;w<PB;w++)for(int j=0;j<PA;j++){
+   auto z=polar.bins[m][w][j];auto& q=compactPolar.bins[m][w][j];
+   q.n=uint16_t(z.n>65535u?65535u:z.n);
+   q.mean=uint16_t(lroundf(z.mean*100));q.best=uint16_t(lroundf(z.best*100));
+  }
+  char key[12];rigKey(key,activeRig);
+  ok=p.putBytes(key,&compactPolar,sizeof compactPolar)==sizeof compactPolar;
+ }
+ p.end();
  polarSaveError=!ok;if(ok)polarDirty=false;return ok;
 }
-void loadPolar(){
- polar.magic=POLAR_MAGIC;Preferences p;
- if(p.begin("sailpolar",true)){
-  if(p.getBytesLength("bins1")==sizeof polar)p.getBytes("bins1",&polar,sizeof polar);
-  p.end();
+bool loadRig(int rig){
+ static PolarData next;next={};next.magic=POLAR_MAGIC;Preferences p;
+ if(!p.begin("sailpolar",false))return false;
+ bool ok=true;
+ if(rig<0){
+  // Existing unclassified data remains available, but is never tagged retroactively.
+  size_t len=p.getBytesLength("bins1");
+  if(len)ok=len==sizeof next&&p.getBytes("bins1",&next,sizeof next)==sizeof next&&next.magic==POLAR_MAGIC;
+ }else{
+  char key[12];rigKey(key,rig);size_t len=p.getBytesLength(key);
+  if(len){
+   ok=len==sizeof compactPolar&&p.getBytes(key,&compactPolar,sizeof compactPolar)==sizeof compactPolar&&compactPolar.magic==RIG_MAGIC;
+   if(ok)for(int m=0;m<2;m++)for(int w=0;w<PB;w++)for(int j=0;j<PA;j++){
+    auto q=compactPolar.bins[m][w][j];auto& z=next.bins[m][w][j];
+    if(q.n&&q.mean<=q.best&&q.best<=4000){z.n=q.n;z.mean=q.mean*.01f;z.best=q.best*.01f;}
+   }
+  }
  }
- if(polar.magic!=POLAR_MAGIC){memset(&polar,0,sizeof polar);polar.magic=POLAR_MAGIC;}
- for(auto& mode:polar.bins)for(auto& band:mode)for(auto& z:band)if(z.n>100000000u||!isfinite(z.mean)||!isfinite(z.best)||z.mean<0||z.best<z.mean||z.best>40)z={};
+ p.end();if(!ok)return false;
+ for(auto& mode:next.bins)for(auto& band:mode)for(auto& z:band)if(z.n>100000000u||!isfinite(z.mean)||!isfinite(z.best)||z.mean<0||z.best<z.mean||z.best>40)z={};
+ polar=next;activeRig=rig;polarDirty=false;polarSaveError=false;return true;
+}
+void loadPolar(){
+ // Require explicit sail selection after boot: yesterday's sail plan may differ.
+ if(!loadRig(-1)){polar={};polar.magic=POLAR_MAGIC;polarSaveError=true;}
+}
+void updateWardrobe(){
+ for(int i=0;i<4;i++)lv_obj_set_style_bg_color(headButtons[i],lv_color_hex(i==draftHead?0x078da7:0x263c50),0);
+ for(int i=0;i<3;i++)lv_obj_set_style_bg_color(mainButtons[i],lv_color_hex(i==draftMain?0x078da7:0x263c50),0);
+}
+void wardrobeHead(lv_event_t* e){draftHead=int(intptr_t(lv_event_get_user_data(e)));updateWardrobe();}
+void wardrobeMain(lv_event_t* e){draftMain=int(intptr_t(lv_event_get_user_data(e)));updateWardrobe();}
+void closeWardrobe(lv_event_t*){wardrobeOpen=false;windows[0]={};windows[1]={};lv_obj_add_flag(wardrobe,LV_OBJ_FLAG_HIDDEN);polarLastDraw=0;}
+void openWardrobe(lv_event_t*){
+ wardrobeOpen=true;windows[0]={};windows[1]={};
+ draftHead=activeRig>=0?activeRig/3:0;draftMain=activeRig>=0?activeRig%3:0;
+ updateWardrobe();lv_label_set_text(wardrobeStatus,"");
+ lv_obj_clear_flag(wardrobe,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(wardrobe);
+}
+void applyRig(int rig){
+ if(!persistPolar()){lv_label_set_text(wardrobeStatus,"SAVE FAILED - PREVIOUS RIG RETAINED");return;}
+ if(rig!=activeRig&&!loadRig(rig)){lv_label_set_text(wardrobeStatus,"LOAD FAILED - PREVIOUS RIG RETAINED");return;}
+ if(rig<0){polarRecord=false;lv_label_set_text(polarRecordLabel,"START SAILING");}
+ char b[60];rigName(b,sizeof b,activeRig);lv_label_set_text(rigLabel,b);center(rigLabel,18);
+ closeWardrobe(nullptr);
+}
+void saveWardrobe(lv_event_t*){applyRig(draftHead*3+draftMain);}
+void legacyWardrobe(lv_event_t*){applyRig(-1);}
+void buildWardrobe(){
+ wardrobe=lv_obj_create(lv_layer_top());lv_obj_set_size(wardrobe,480,480);lv_obj_set_pos(wardrobe,0,0);
+ lv_obj_clear_flag(wardrobe,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
+ lv_obj_set_style_bg_color(wardrobe,lv_color_hex(0x0b141f),0);lv_obj_set_style_bg_opa(wardrobe,LV_OPA_COVER,0);lv_obj_set_style_pad_all(wardrobe,0,0);lv_obj_set_style_border_width(wardrobe,0,0);lv_obj_set_style_radius(wardrobe,0,0);
+ text(wardrobe,"SAIL WARDROBE",&inter_24,240,27);
+ text(wardrobe,"HEADSAIL",&inter_24,240,67);
+ for(int i=0;i<4;i++)headButtons[i]=depthButton(wardrobe,headsails[i],14+(i%2)*232,86+(i/2)*62,220,54,wardrobeHead,(void*)intptr_t(i));
+ text(wardrobe,"MAINSAIL",&inter_24,240,226);
+ for(int i=0;i<3;i++)mainButtons[i]=depthButton(wardrobe,mainsails[i],12+i*154,249,148,62,wardrobeMain,(void*)intptr_t(i));
+ auto old=depthButton(wardrobe,"VIEW OLD UNCLASSIFIED DATA",20,326,440,40,legacyWardrobe);
+ auto l=lv_obj_get_child(old,0);lv_obj_set_style_text_font(l,&inter_16,0);
+ wardrobeStatus=text(wardrobe,"",&inter_16,240,386,0xff5555);
+ depthButton(wardrobe,"CANCEL",14,410,220,56,closeWardrobe);
+ depthButton(wardrobe,"APPLY SAILS",246,410,220,56,saveWardrobe);
+ lv_obj_add_flag(wardrobe,LV_OBJ_FLAG_HIDDEN);
 }
 void polarLog(uint32_t now,int mode,float w,float a,float v){
  // CSV is supplementary; learned bins also live in flash and work without SD.
  if(!SD_IsMounted())return;
- FILE* f=fopen("/sdcard/sailpolar.csv","a+");if(!f){polarSdError=true;return;}
+ FILE* f=fopen("/sdcard/sailpolar_rigs.csv","a+");if(!f){polarSdError=true;return;}
  fseek(f,0,SEEK_END);
- if(ftell(f)==0)fprintf(f,"session,uptime_ms,reference,true_wind_kn,true_wind_angle_deg,boat_speed_kn\n");
- bool ok=fprintf(f,"%08lx,%lu,%s,%.3f,%.2f,%.3f\n",(unsigned long)polarSession,(unsigned long)now,mode==0?"water":"ground",w,a,v)>0;
+ if(ftell(f)==0)fprintf(f,"session,uptime_ms,headsail,main,reference,true_wind_kn,true_wind_angle_deg,boat_speed_kn\n");
+ bool ok=fprintf(f,"%08lx,%lu,%s,%s,%s,%.3f,%.2f,%.3f\n",(unsigned long)polarSession,(unsigned long)now,headsails[activeRig/3],mainsails[activeRig%3],mode==0?"water":"ground",w,a,v)>0;
  if(fclose(f)!=0)ok=false;polarSdError=!ok;
 }
 void acceptPolar(uint32_t now,int mode,float w,float a,float v){
+ if(activeRig<0)return;
  int band=int(lroundf(w/4))-1;if(band<0||band>=PB)return;
  int sector=int(lroundf(wrap(a)/10))%PA;
  auto& z=polar.bins[mode][band][sector];
- if(z.n<100000000u){z.n++;z.mean+=(v-z.mean)/float(z.n);z.best=fmaxf(z.best,v);polarDirty=true;}
+ if(z.n<65535u)z.n++;z.mean+=(v-z.mean)/float(z.n);z.best=fmaxf(z.best,v);polarDirty=true;
  polarLog(now,mode,w,a,v);
 }
 void samplePolar(uint32_t now,int mode,float w,float a,float v){
@@ -328,7 +410,7 @@ void samplePolar(uint32_t now,int mode,float w,float a,float v){
 }
 void polarToggle(lv_event_t*){
  if(polarRecord){polarRecord=false;persistPolar();}
- else{polarRecord=true;polarSession=esp_random();polarLastSave=millis();}
+ else{if(activeRig<0){openWardrobe(nullptr);return;}polarRecord=true;polarSession=esp_random();polarLastSave=millis();}
  windows[0]={};windows[1]={};polarLastDraw=0;
  lv_label_set_text(polarRecordLabel,polarRecord?"STOP / SAVE":"START SAILING");
 }
@@ -340,7 +422,7 @@ void polarLine(int x0,int y0,int x1,int y1,lv_color_t c){
 }
 void buildPolar(){
  auto p=pages[5];lv_obj_set_style_bg_color(p,lv_color_hex(0x050d16),0);
- text(p,"SAILING PERFORMANCE POLAR",&inter_24,240,18);
+ rigLabel=text(p,"UNCLASSIFIED - SWIPE UP",&inter_24,240,18);
  polarStatus=text(p,"PAUSED - START WHEN SAILING",&inter_16,240,42,0xa1b5c9);
  polarPixels=(lv_color_t*)heap_caps_malloc(PW*PH*sizeof(lv_color_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
  if(polarPixels){polarCanvas=lv_canvas_create(p);lv_canvas_set_buffer(polarCanvas,polarPixels,PW,PH,LV_IMG_CF_TRUE_COLOR);lv_obj_set_pos(polarCanvas,10,56);lv_canvas_fill_bg(polarCanvas,lv_color_hex(0x071722),LV_OPA_COVER);lv_obj_clear_flag(polarCanvas,LV_OBJ_FLAG_CLICKABLE);}
@@ -391,20 +473,20 @@ void pollPolar(uint32_t now,const Nav& n,float tws,float twa,float sog,bool moto
   float x=n.wind.a*cosf(n.wind.b*RAD)-stw,y=n.wind.a*sinf(n.wind.b*RAD);
   ww=hypotf(x,y);if(ww>=.01f)wa=wrap(atan2f(y,x)/RAD);
  }
- if(polarRecord&&now-polarLastSample>=2000){
+ if(polarRecord&&!wardrobeOpen&&activeRig>=0&&now-polarLastSample>=2000){
   polarLastSample=now;
   if(motor){windows[0]={};windows[1]={};}
   else{samplePolar(now,0,ww*KNOTS,wa,stw*KNOTS);samplePolar(now,1,tws*KNOTS,twa,sog*KNOTS);}
  }
  if(polarDirty&&now-polarLastSave>=120000){polarLastSave=now;persistPolar();}
- const char* status=!polarRecord?"PAUSED - START WHEN SAILING":motor?"PAUSED - ENGINE RUNNING":
+ const char* status=activeRig<0?"POLAR - SWIPE UP TO SELECT SAILS":!polarRecord?"PAUSED - START WHEN SAILING":motor?"PAUSED - ENGINE RUNNING":
    polarMode==0?(!isfinite(stw)?"WAITING FOR WATER SPEED":!isfinite(wa)?"WAITING FOR WIND":"RECORDING STABLE SAILING"):
    (!isfinite(twa)?"WAITING FOR GPS / HEADING":"RECORDING STABLE SAILING");
  if(lv_scr_act()==pages[5])drawPolar(now,status);
 }
 void gesture(lv_event_t* e){
  auto in=lv_indev_get_act();if(!in)return;
- auto dir=lv_indev_get_gesture_dir(in);if(dir==LV_DIR_BOTTOM&&controls){lv_indev_wait_release(in);lv_obj_clear_flag(controls,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(controls);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[4]){lv_indev_wait_release(in);openDepth(nullptr);return;}if(dir!=LV_DIR_LEFT&&dir!=LV_DIR_RIGHT)return;
+ auto dir=lv_indev_get_gesture_dir(in);if(dir==LV_DIR_BOTTOM&&controls){lv_indev_wait_release(in);lv_obj_clear_flag(controls,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(controls);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[4]){lv_indev_wait_release(in);openDepth(nullptr);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[5]){lv_indev_wait_release(in);openWardrobe(nullptr);return;}if(dir!=LV_DIR_LEFT&&dir!=LV_DIR_RIGHT)return;
  int i=0;while(i<PAGE_COUNT-1&&pages[i]!=lv_scr_act())i++;
  int n=(i+(dir==LV_DIR_LEFT?1:PAGE_COUNT-1))%PAGE_COUNT;
  lv_indev_wait_release(in);lv_obj_invalidate(pages[n]);lv_scr_load_anim(pages[n],dir==LV_DIR_LEFT?LV_SCR_LOAD_ANIM_MOVE_LEFT:LV_SCR_LOAD_ANIM_MOVE_RIGHT,240,0,false);
@@ -452,7 +534,7 @@ void instrument_begin(){
  {Preferences p;if(p.begin("keeldepth",true)){uint32_t k=p.getUInt("config",0);p.end();int m=(k>>8)&255,o=int(k&255)-100;if((k&0xffff0000u)==0x4b440000u&&o>=-100&&o<=100&&(m==1||m==2||m==3||m==10)){offsetTenths=o;historyMinutes=m;offsetSet=true;}}}
  buildSpeedDepth();loadPolar();buildPolar();
  for(auto p:pages)bubble(p);
- buildControls();buildDepthPanel();
+ buildControls();buildDepthPanel();buildWardrobe();
  lv_scr_load(pages[0]);enable_nmea2000();
 }
 void instrument_poll(){
