@@ -1,6 +1,10 @@
 name: Deploy installer
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'web/**'
+      - '.github/workflows/pages.yml'
 permissions:
   contents: read
   pages: write
