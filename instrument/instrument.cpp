@@ -1,4 +1,4 @@
-// Four-page personal marine display. Bailey anchor/AIS modules are retained.
+// Five-page personal marine display. Bailey anchor/AIS modules are retained.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <Preferences.h>
@@ -20,7 +20,8 @@ struct Sample { float a=NAN,b=NAN,c=NAN; uint32_t at=0; bool valid=false; };
 struct Nav { Sample wind,gps,heading,variation,position,depth; };
 Nav live;
 portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
-lv_obj_t* pages[4]={};
+constexpr int PAGE_COUNT=5;
+lv_obj_t* pages[PAGE_COUNT]={};
 struct Dial {lv_obj_t* needle=nullptr;lv_obj_t* speed=nullptr;lv_obj_t* note=nullptr;};
 Dial dial[2]; lv_obj_t* aisMode=nullptr;
 lv_obj_t *controls=nullptr,*wifiSwitch=nullptr,*wifiStatus=nullptr,*brightnessLabel=nullptr;
@@ -87,7 +88,7 @@ void buildDial(int i){
  auto n=lv_canvas_create(p);dial[i].needle=n;
  lv_canvas_set_buffer(n,pointerPixels,28,58,LV_IMG_CF_TRUE_COLOR_CHROMA_KEYED);
  lv_img_set_pivot(n,14,29);lv_obj_clear_flag(n,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_flag(n,LV_OBJ_FLAG_GESTURE_BUBBLE);lv_obj_add_flag(n,LV_OBJ_FLAG_HIDDEN);
- text(p,i==0?"1 / 4":"2 / 4",&inter_16,240,460,0x91a5bd);
+ text(p,i==0?"1 / 5":"2 / 5",&inter_16,240,460,0x91a5bd);
 }
 void center(lv_obj_t* l,int y){lv_obj_update_layout(l);lv_obj_align(l,LV_ALIGN_TOP_LEFT,C-lv_obj_get_width(l)/2,y-lv_obj_get_height(l)/2);}
 void show(int i,float speed,float angle,const char* reason){
@@ -131,11 +132,140 @@ void buildControls(){
  text(controls,"Swipe up to close",&inter_16,240,451,0xa1b5c9);
  lv_obj_add_flag(controls,LV_OBJ_FLAG_HIDDEN);
 }
+// Depth history is stored in raw transducer metres, so changing calibration
+// consistently reprojects the entire visible history. No network offset is added.
+constexpr int GW=410, GH=104, HIST=1204;
+struct DepthPoint {uint32_t at;float raw;};
+DepthPoint history[HIST]={};unsigned histNext=0,histCount=0;
+uint32_t lastDepthSample=0,lastGraphDraw=0;
+int offsetTenths=0,draftOffset=0,historyMinutes=3,draftMinutes=3;
+bool offsetSet=false;
+lv_obj_t *depthPanel=nullptr,*sogValue=nullptr,*depthValue=nullptr,*depthInfo=nullptr,*speedBar=nullptr,*graph=nullptr,*graphInfo=nullptr,*axis[4]={},*offsetLabel=nullptr,*saveStatus=nullptr,*minuteButtons[4]={};
+lv_color_t* graphPixels=nullptr;
+float latestRaw=NAN;
+const int minutesOptions[]={1,2,3,10};
+void updateDepthSettings(){
+ char b[48];snprintf(b,sizeof b,"%+.1f m",draftOffset/10.0);lv_label_set_text(offsetLabel,b);center(offsetLabel,133);
+ for(int i=0;i<4;i++)lv_obj_set_style_bg_color(minuteButtons[i],lv_color_hex(draftMinutes==minutesOptions[i]?0x078da7:0x263c50),0);
+}
+void closeDepth(lv_event_t*){lv_obj_add_flag(depthPanel,LV_OBJ_FLAG_HIDDEN);}
+void openDepth(lv_event_t*){
+ draftOffset=offsetTenths;draftMinutes=historyMinutes;updateDepthSettings();lv_label_set_text(saveStatus,"");
+ lv_obj_clear_flag(depthPanel,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(depthPanel);
+}
+void adjustOffset(lv_event_t* e){draftOffset+=int(intptr_t(lv_event_get_user_data(e)));if(draftOffset< -100)draftOffset=-100;if(draftOffset>100)draftOffset=100;updateDepthSettings();}
+void chooseMinutes(lv_event_t* e){draftMinutes=int(intptr_t(lv_event_get_user_data(e)));updateDepthSettings();}
+void saveDepth(lv_event_t*){
+ Preferences p;
+ if(!p.begin("keeldepth",false)){lv_label_set_text(saveStatus,"SAVE FAILED");return;}
+ // Single atomic value stores both settings (signed offset + 100, minutes).
+ uint32_t packed=0x4b440000u|(uint32_t(draftMinutes)<<8)|uint32_t(draftOffset+100);
+ bool ok=p.putUInt("config",packed)==sizeof(uint32_t);p.end();
+ if(!ok){lv_label_set_text(saveStatus,"SAVE FAILED");return;}
+ offsetTenths=draftOffset;historyMinutes=draftMinutes;offsetSet=true;lastGraphDraw=0;closeDepth(nullptr);
+}
+lv_obj_t* depthButton(lv_obj_t* p,const char* t,int x,int y,int w,int h,lv_event_cb_t cb,void* data=nullptr){
+ auto b=lv_btn_create(p);lv_obj_set_size(b,w,h);lv_obj_set_pos(b,x,y);
+ lv_obj_set_style_bg_color(b,lv_color_hex(0x263c50),0);
+ auto l=lv_label_create(b);lv_label_set_text(l,t);lv_obj_set_style_text_font(l,&inter_24,0);lv_obj_center(l);
+ lv_obj_add_event_cb(b,cb,LV_EVENT_CLICKED,data);return b;
+}
+void buildDepthPanel(){
+ depthPanel=lv_obj_create(lv_layer_top());lv_obj_set_size(depthPanel,480,480);lv_obj_set_pos(depthPanel,0,0);
+ lv_obj_clear_flag(depthPanel,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
+ lv_obj_set_style_bg_color(depthPanel,lv_color_hex(0x0b141f),0);lv_obj_set_style_bg_opa(depthPanel,LV_OPA_COVER,0);lv_obj_set_style_pad_all(depthPanel,0,0);lv_obj_set_style_border_width(depthPanel,0,0);lv_obj_set_style_radius(depthPanel,0,0);
+ text(depthPanel,"DEPTH SETTINGS",&inter_24,240,33);
+ text(depthPanel,"TRANSDUCER TO KEEL OFFSET",&inter_24,240,78);
+ offsetLabel=text(depthPanel,"+0.0 m",&inter_24,240,133);
+ depthButton(depthPanel,"-",22,102,90,65,adjustOffset,(void*)intptr_t(-1));
+ depthButton(depthPanel,"+",368,102,90,65,adjustOffset,(void*)intptr_t(1));
+ text(depthPanel,"Negative if keel is below sensor",&inter_16,240,188,0xa1b5c9);
+ text(depthPanel,"Clearance = raw depth + offset",&inter_16,240,212,0xa1b5c9);
+ text(depthPanel,"GRAPH HISTORY (MINUTES)",&inter_24,240,252);
+ for(int i=0;i<4;i++){char b[8];snprintf(b,sizeof b,"%d",minutesOptions[i]);minuteButtons[i]=depthButton(depthPanel,b,14+i*116,278,104,62,chooseMinutes,(void*)intptr_t(minutesOptions[i]));}
+ text(depthPanel,"Auto depth scale | red at 1 m or less",&inter_16,240,361,0xa1b5c9);
+ saveStatus=text(depthPanel,"",&inter_16,240,385,0xff5555);
+ depthButton(depthPanel,"CANCEL",16,406,210,60,closeDepth);
+ depthButton(depthPanel,"SAVE",254,406,210,60,saveDepth);
+ lv_obj_add_flag(depthPanel,LV_OBJ_FLAG_HIDDEN);
+}
+void buildSpeedDepth(){
+ auto p=pages[4];lv_obj_set_style_bg_color(p,lv_color_hex(0x050d16),0);
+ lv_obj_set_style_border_color(p,lv_color_hex(0x00cfe8),0);lv_obj_set_style_border_width(p,2,0);lv_obj_set_style_border_post(p,true,0);lv_obj_set_style_radius(p,8,0);
+ text(p,"SPEED OVER GROUND",&inter_24,240,25);
+ sogValue=text(p,"--",&inter_72,240,91);
+ text(p,"GPS / kn",&inter_16,240,139,0xa1b5c9);
+ speedBar=lv_bar_create(p);lv_obj_set_size(speedBar,400,14);lv_obj_set_pos(speedBar,40,169);lv_bar_set_range(speedBar,0,120);lv_bar_set_value(speedBar,0,LV_ANIM_OFF);lv_obj_set_style_bg_color(speedBar,lv_color_hex(0x153448),LV_PART_MAIN);lv_obj_set_style_bg_color(speedBar,lv_color_hex(0x00d7f0),LV_PART_INDICATOR);lv_obj_clear_flag(speedBar,LV_OBJ_FLAG_CLICKABLE);
+ for(int i=0;i<=6;i++){char b[8];snprintf(b,sizeof b,"%d",i*2);text(p,b,&inter_16,40+i*400/6,154,0xabc4d5);}
+ auto div=lv_obj_create(p);lv_obj_set_pos(div,4,200);lv_obj_set_size(div,472,2);lv_obj_set_style_bg_color(div,lv_color_hex(0x00cfe8),0);lv_obj_set_style_border_width(div,0,0);lv_obj_clear_flag(div,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
+ text(p,"DEPTH BELOW KEEL",&inter_24,240,223);
+ depthValue=text(p,"--",&inter_72,240,282);
+ depthInfo=text(p,"SET KEEL OFFSET",&inter_16,240,327,0xa1b5c9);
+ graphPixels=(lv_color_t*)heap_caps_malloc(GW*GH*sizeof(lv_color_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+ if(graphPixels){graph=lv_canvas_create(p);lv_canvas_set_buffer(graph,graphPixels,GW,GH,LV_IMG_CF_TRUE_COLOR);lv_obj_set_pos(graph,60,339);lv_canvas_fill_bg(graph,lv_color_hex(0x071722),LV_OPA_COVER);lv_obj_clear_flag(graph,LV_OBJ_FLAG_CLICKABLE);}
+ for(int i=0;i<4;i++)axis[i]=text(p,"--",&inter_16,29,344+i*33,0xabc4d5);
+ graphInfo=text(p,"3 min | Auto range",&inter_16,240,450,0xa1b5c9);
+ auto b=depthButton(p,"^  DEPTH SETTINGS",36,461,408,18,openDepth);lv_obj_set_height(b,18);
+ // Use a compact text label rather than a clipped 24px button at the edge.
+ auto l=lv_obj_get_child(b,0);lv_obj_set_style_text_font(l,&inter_16,0);lv_obj_center(l);
+}
+void captureDepth(uint32_t now,float raw){
+ if(histCount&&uint32_t(now-lastDepthSample)<500)return;
+ lastDepthSample=now;history[histNext]={now,raw};histNext=(histNext+1)%HIST;if(histCount<HIST)histCount++;
+}
+void renderDepth(uint32_t now,float sog,float raw){
+ char b[72];
+ if(isfinite(sog))snprintf(b,sizeof b,"%.1f",sog*KNOTS);else strcpy(b,"--");lv_label_set_text(sogValue,b);center(sogValue,91);
+ lv_bar_set_value(speedBar,isfinite(sog)?int(fminf(120,sog*KNOTS*10)):0,LV_ANIM_OFF);
+ float offset=offsetTenths*.1f,clearance=isfinite(raw)&&offsetSet?raw+offset:NAN;
+ if(isfinite(clearance))snprintf(b,sizeof b,"%.1f m",clearance);else strcpy(b,"--");
+ lv_label_set_text(depthValue,b);center(depthValue,282);
+ lv_obj_set_style_text_color(depthValue,lv_color_hex(isfinite(clearance)&&clearance<=1?0xff3838:0xffffff),0);
+ if(!offsetSet)snprintf(b,sizeof b,"SET KEEL OFFSET | Raw %.1f m",raw);
+ else if(!isfinite(raw))snprintf(b,sizeof b,"NO DEPTH / OUT OF RANGE");
+ else snprintf(b,sizeof b,"Raw %.1f m | Offset %+.1f m",raw,offset);
+ lv_label_set_text(depthInfo,b);center(depthInfo,327);
+ if(uint32_t(now-lastGraphDraw)<500&&lastGraphDraw)return;lastGraphDraw=now;
+ uint32_t span=uint32_t(historyMinutes)*60000u;
+ float bins[GW];for(int x=0;x<GW;x++)bins[x]=NAN;
+ float deepest=isfinite(clearance)?fmaxf(0,clearance):0;
+ if(offsetSet)for(unsigned k=0;k<histCount;k++){
+  auto q=history[(histNext+HIST-1-k)%HIST];uint32_t age=now-q.at;if(age>span)break;if(!isfinite(q.raw))continue;
+  float z=q.raw+offset;deepest=fmaxf(deepest,z);
+  int x=GW-1-int(uint64_t(age)*(GW-1)/span);
+  if(!isfinite(bins[x])||z<bins[x])bins[x]=z; // retain the shallowest reading in each pixel bucket
+ }
+ // Join adjacent valid 500ms samples across pixels; never bridge a gap
+ // wider than one second of history. This avoids fabricating lost depth data.
+ int previous=-1;int maxGap=int(1000u*(GW-1)/span)+1;
+ for(int x=0;x<GW;x++)if(isfinite(bins[x])){if(previous>=0&&x-previous<=maxGap){float z0=bins[previous],z1=bins[x];for(int k=previous+1;k<x;k++)bins[k]=z0+(z1-z0)*float(k-previous)/float(x-previous);}previous=x;}
+ // Strict next 5m boundary; keep the whole visible history in range.
+ float scale=fmaxf(10,5*(floorf(deepest/5)+1));
+ for(int i=0;i<4;i++){snprintf(b,sizeof b,"%.1f",scale*i/3);lv_label_set_text(axis[i],b);}
+ snprintf(b,sizeof b,"%d min | 0-%.0f m AUTO",historyMinutes,scale);lv_label_set_text(graphInfo,b);center(graphInfo,450);
+ if(!graphPixels)return;
+ // Fill under the seabed; the fill is red ONLY at <=1m clearance.
+ // The vertical scale increases downward. Missing samples remain gaps.
+ for(int x=0;x<GW;x++){
+  float z=bins[x];int floorY=isfinite(z)?int(fmaxf(0,fminf(GH-1,z*(GH-1)/scale))):-1;
+  bool shallow=isfinite(z)&&z<=1;
+  for(int y=0;y<GH;y++){
+   bool grid=y==0||y==GH-1||y==(GH-1)/3||y==2*(GH-1)/3||x%82==0||x==GW-1;
+   lv_color_t col=lv_color_hex(grid?0x285166:0x071722);
+   if(floorY>=0&&y>=floorY){
+    col=lv_color_hex(shallow?(grid?0x9c292e:0x72151e):(grid?0x176075:0x075064));
+    if(y==floorY||y==floorY+1)col=lv_color_hex(0x00d7f0);
+   }
+   graphPixels[y*GW+x]=col;
+  }
+ }
+ lv_obj_invalidate(graph);
+}
 void gesture(lv_event_t* e){
  auto in=lv_indev_get_act();if(!in)return;
- auto dir=lv_indev_get_gesture_dir(in);if(dir==LV_DIR_BOTTOM&&controls){lv_indev_wait_release(in);lv_obj_clear_flag(controls,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(controls);return;}if(dir!=LV_DIR_LEFT&&dir!=LV_DIR_RIGHT)return;
- int i=0;while(i<3&&pages[i]!=lv_scr_act())i++;
- int n=(i+(dir==LV_DIR_LEFT?1:3))%4;
+ auto dir=lv_indev_get_gesture_dir(in);if(dir==LV_DIR_BOTTOM&&controls){lv_indev_wait_release(in);lv_obj_clear_flag(controls,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(controls);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[4]){lv_indev_wait_release(in);openDepth(nullptr);return;}if(dir!=LV_DIR_LEFT&&dir!=LV_DIR_RIGHT)return;
+ int i=0;while(i<PAGE_COUNT-1&&pages[i]!=lv_scr_act())i++;
+ int n=(i+(dir==LV_DIR_LEFT?1:PAGE_COUNT-1))%PAGE_COUNT;
  lv_indev_wait_release(in);lv_obj_invalidate(pages[n]);lv_scr_load_anim(pages[n],dir==LV_DIR_LEFT?LV_SCR_LOAD_ANIM_MOVE_LEFT:LV_SCR_LOAD_ANIM_MOVE_RIGHT,240,0,false);
 }
 void bubble(lv_obj_t* p){for(uint32_t i=0;i<lv_obj_get_child_cnt(p);i++){auto c=lv_obj_get_child(p,i);lv_obj_add_flag(c,LV_OBJ_FLAG_GESTURE_BUBBLE);bubble(c);}}
@@ -169,15 +299,17 @@ bool save_instrument_range(int s){Preferences p;if(!p.begin("windradar",false))r
 void instrument_begin(){
  WiFi.persistent(false);WiFi.softAPdisconnect(true);WiFi.disconnect(true);WiFi.mode(WIFI_OFF);
  {Preferences p;if(p.begin("winddisplay",true)){brightness=p.getUChar("brightness",100);p.end();}if(brightness<5||brightness>100)brightness=100;}Set_Backlight(brightness);buzzer_mode=1;
- for(int i=0;i<4;i++){pages[i]=lv_obj_create(NULL);lv_obj_clear_flag(pages[i],LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);lv_obj_add_flag(pages[i],LV_OBJ_FLAG_CLICKABLE);lv_obj_set_style_bg_color(pages[i],lv_color_black(),0);lv_obj_set_style_bg_opa(pages[i],LV_OPA_COVER,0);lv_obj_set_style_pad_all(pages[i],0,0);lv_obj_add_event_cb(pages[i],gesture,LV_EVENT_GESTURE,nullptr);}
+ for(int i=0;i<PAGE_COUNT;i++){pages[i]=lv_obj_create(NULL);lv_obj_clear_flag(pages[i],LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);lv_obj_add_flag(pages[i],LV_OBJ_FLAG_CLICKABLE);lv_obj_set_style_bg_color(pages[i],lv_color_black(),0);lv_obj_set_style_bg_opa(pages[i],LV_OPA_COVER,0);lv_obj_set_style_pad_all(pages[i],0,0);lv_obj_add_event_cb(pages[i],gesture,LV_EVENT_GESTURE,nullptr);}
  ui_Screen1=pages[0];ui_Screen2=pages[1];ui_Screen3=pages[2];ui_Screen4=pages[3];
  screen_configs[2].display_type=DISPLAY_TYPE_ANCHOR;screen_configs[3].display_type=DISPLAY_TYPE_AIS;
  screen_configs[3].graph_time_range=AIS_RANGE_2NM;{Preferences p;if(p.begin("windradar",true)){uint8_t r=p.getUChar("range",AIS_RANGE_2NM);if(r<=AIS_RANGE_20NM)screen_configs[3].graph_time_range=r;p.end();}}strcpy(screen_configs[3].number_bg_color,"#001020");
  makeFace();buildDial(0);buildDial(1);
  anchor_display_create(2);ais_display_create(3);
  aisMode=text(pages[3],"NORTH UP - NO HEADING",&inter_16,240,12,0xffbb45);
+ {Preferences p;if(p.begin("keeldepth",true)){uint32_t k=p.getUInt("config",0);p.end();int m=(k>>8)&255,o=int(k&255)-100;if((k&0xffff0000u)==0x4b440000u&&o>=-100&&o<=100&&(m==1||m==2||m==3||m==10)){offsetTenths=o;historyMinutes=m;offsetSet=true;}}}
+ buildSpeedDepth();
  for(auto p:pages)bubble(p);
- buildControls();
+ buildControls();buildDepthPanel();
  lv_scr_load(pages[0]);enable_nmea2000();
 }
 void instrument_poll(){
@@ -200,6 +332,7 @@ void instrument_poll(){
  if(lv_scr_act()==pages[1])show(1,tws,twa,why);
  float lat=fresh(n.position,now)?n.position.a:NAN,lon=fresh(n.position,now)?n.position.b:NAN;
  float depth=fresh(n.depth,now)?n.depth.a:NAN;
+ captureDepth(now,depth);if(lv_scr_act()==pages[4])renderDepth(now,s,depth);
  // Keep anchor monitoring running even when another page is displayed.
  if(now-lastAnchor>=1000){lastAnchor=now;anchor_display_update(2,lat,lon,c,s,depth);}
  if(lv_scr_act()==pages[3]){
