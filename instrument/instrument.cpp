@@ -23,6 +23,8 @@ portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
 lv_obj_t* pages[4]={};
 struct Dial {lv_obj_t* needle=nullptr;lv_obj_t* speed=nullptr;lv_obj_t* note=nullptr;};
 Dial dial[2]; lv_obj_t* aisMode=nullptr;
+lv_obj_t *controls=nullptr,*wifiSwitch=nullptr,*wifiStatus=nullptr,*brightnessLabel=nullptr;
+uint8_t brightness=100; bool brightnessDirty=false; uint32_t brightnessChanged=0;
 lv_color_t* face=nullptr; static lv_color_t pointerPixels[28*58];
 uint16_t u16(const uint8_t* d){return uint16_t(d[0])|(uint16_t(d[1])<<8);}
 uint32_t u32(const uint8_t* d){return uint32_t(d[0])|(uint32_t(d[1])<<8)|(uint32_t(d[2])<<16)|(uint32_t(d[3])<<24);}
@@ -96,9 +98,42 @@ void show(int i,float speed,float angle,const char* reason){
   angle=wrap(angle);lv_obj_set_pos(d.needle,C+int(147*sinf(angle*RAD))-14,C-int(147*cosf(angle*RAD))-29);lv_img_set_angle(d.needle,int16_t(lroundf(angle*10))%3600);lv_obj_clear_flag(d.needle,LV_OBJ_FLAG_HIDDEN);
  }else lv_obj_add_flag(d.needle,LV_OBJ_FLAG_HIDDEN);
 }
+void closeControls(lv_event_t*){lv_obj_add_flag(controls,LV_OBJ_FLAG_HIDDEN);}
+void controlGesture(lv_event_t*){auto in=lv_indev_get_act();if(in&&lv_indev_get_gesture_dir(in)==LV_DIR_TOP){lv_indev_wait_release(in);closeControls(nullptr);}}
+void wifiChanged(lv_event_t*){
+ bool on=lv_obj_has_state(wifiSwitch,LV_STATE_CHECKED);
+ if(on){WiFi.mode(WIFI_STA);WiFi.setAutoReconnect(false);}
+ else{WiFi.softAPdisconnect(true);WiFi.disconnect(true);WiFi.mode(WIFI_OFF);}
+ bool enabled=WiFi.getMode()!=WIFI_OFF;
+ if(enabled)lv_obj_add_state(wifiSwitch,LV_STATE_CHECKED);else lv_obj_clear_state(wifiSwitch,LV_STATE_CHECKED);
+ lv_label_set_text(wifiStatus,enabled?"ON - radio enabled":"OFF - radio disabled");
+}
+void brightnessChangedEvent(lv_event_t* e){
+ brightness=uint8_t(lv_slider_get_value(lv_event_get_target(e)));
+ Set_Backlight(brightness);char b[16];snprintf(b,sizeof b,"%u%%",unsigned(brightness));lv_label_set_text(brightnessLabel,b);center(brightnessLabel,241);
+ brightnessDirty=true;brightnessChanged=millis();
+}
+void buildControls(){
+ controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);
+ lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
+ lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_hex(0x0b141f),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);
+ lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
+ text(controls,"DISPLAY CONTROLS",&inter_24,240,39);
+ text(controls,"Wi-Fi",&inter_24,100,112);
+ wifiStatus=text(controls,"OFF - radio disabled",&inter_16,240,158,0xa1b5c9);
+ wifiSwitch=lv_switch_create(controls);lv_obj_set_size(wifiSwitch,96,48);lv_obj_set_pos(wifiSwitch,328,88);lv_obj_add_flag(wifiSwitch,LV_OBJ_FLAG_GESTURE_BUBBLE);lv_obj_add_event_cb(wifiSwitch,wifiChanged,LV_EVENT_VALUE_CHANGED,nullptr);
+ text(controls,"SCREEN BRIGHTNESS",&inter_24,240,204);
+ char b[16];snprintf(b,sizeof b,"%u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_24,240,241);
+ auto slider=lv_slider_create(controls);lv_obj_set_size(slider,368,18);lv_obj_set_pos(slider,56,284);lv_slider_set_range(slider,5,100);lv_slider_set_value(slider,brightness,LV_ANIM_OFF);lv_obj_add_event_cb(slider,brightnessChangedEvent,LV_EVENT_VALUE_CHANGED,nullptr);lv_obj_add_flag(slider,LV_OBJ_FLAG_GESTURE_BUBBLE);
+ text(controls,"DIM",&inter_16,67,322,0xa1b5c9);text(controls,"BRIGHT",&inter_16,405,322,0xa1b5c9);
+ auto back=lv_btn_create(controls);lv_obj_set_size(back,360,64);lv_obj_set_pos(back,60,363);lv_obj_add_event_cb(back,closeControls,LV_EVENT_CLICKED,nullptr);lv_obj_add_flag(back,LV_OBJ_FLAG_GESTURE_BUBBLE);
+ auto l=lv_label_create(back);lv_label_set_text(l,"RETURN TO INSTRUMENT");lv_obj_set_style_text_font(l,&inter_24,0);lv_obj_center(l);lv_obj_add_flag(l,LV_OBJ_FLAG_GESTURE_BUBBLE);
+ text(controls,"Swipe up to close",&inter_16,240,451,0xa1b5c9);
+ lv_obj_add_flag(controls,LV_OBJ_FLAG_HIDDEN);
+}
 void gesture(lv_event_t* e){
  auto in=lv_indev_get_act();if(!in)return;
- auto dir=lv_indev_get_gesture_dir(in);if(dir!=LV_DIR_LEFT&&dir!=LV_DIR_RIGHT)return;
+ auto dir=lv_indev_get_gesture_dir(in);if(dir==LV_DIR_BOTTOM&&controls){lv_indev_wait_release(in);lv_obj_clear_flag(controls,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(controls);return;}if(dir!=LV_DIR_LEFT&&dir!=LV_DIR_RIGHT)return;
  int i=0;while(i<3&&pages[i]!=lv_scr_act())i++;
  int n=(i+(dir==LV_DIR_LEFT?1:3))%4;
  lv_indev_wait_release(in);lv_obj_invalidate(pages[n]);lv_scr_load_anim(pages[n],dir==LV_DIR_LEFT?LV_SCR_LOAD_ANIM_MOVE_LEFT:LV_SCR_LOAD_ANIM_MOVE_RIGHT,240,0,false);
@@ -133,7 +168,7 @@ void instrument_receive(uint32_t p,const uint8_t* b,int len){
 bool save_instrument_range(int s){Preferences p;if(!p.begin("windradar",false))return false;bool ok=p.putUChar("range",screen_configs[s].graph_time_range)==1;p.end();return ok;}
 void instrument_begin(){
  WiFi.persistent(false);WiFi.softAPdisconnect(true);WiFi.disconnect(true);WiFi.mode(WIFI_OFF);
- Set_Backlight(100);buzzer_mode=1;
+ {Preferences p;if(p.begin("winddisplay",true)){brightness=p.getUChar("brightness",100);p.end();}if(brightness<5||brightness>100)brightness=100;}Set_Backlight(brightness);buzzer_mode=1;
  for(int i=0;i<4;i++){pages[i]=lv_obj_create(NULL);lv_obj_clear_flag(pages[i],LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);lv_obj_add_flag(pages[i],LV_OBJ_FLAG_CLICKABLE);lv_obj_set_style_bg_color(pages[i],lv_color_black(),0);lv_obj_set_style_bg_opa(pages[i],LV_OPA_COVER,0);lv_obj_set_style_pad_all(pages[i],0,0);lv_obj_add_event_cb(pages[i],gesture,LV_EVENT_GESTURE,nullptr);}
  ui_Screen1=pages[0];ui_Screen2=pages[1];ui_Screen3=pages[2];ui_Screen4=pages[3];
  screen_configs[2].display_type=DISPLAY_TYPE_ANCHOR;screen_configs[3].display_type=DISPLAY_TYPE_AIS;
@@ -142,12 +177,13 @@ void instrument_begin(){
  anchor_display_create(2);ais_display_create(3);
  aisMode=text(pages[3],"NORTH UP - NO HEADING",&inter_16,240,12,0xffbb45);
  for(auto p:pages)bubble(p);
+ buildControls();
  lv_scr_load(pages[0]);enable_nmea2000();
 }
 void instrument_poll(){
  ais_display_poll();
  static uint32_t last=0,lastAnchor=0;
- uint32_t now=millis();if(now-last<150)return;last=now;
+ uint32_t now=millis();if(brightnessDirty&&now-brightnessChanged>=1200){Preferences p;if(p.begin("winddisplay",false)){p.putUChar("brightness",brightness);p.end();}brightnessDirty=false;}if(now-last<150)return;last=now;
  Nav n;portENTER_CRITICAL(&mux);n=live;portEXIT_CRITICAL(&mux);
  float h=trueHeading(n,now),c=trueCog(n,now),s=fresh(n.gps,now)?n.gps.b:NAN;
  bool wind=fresh(n.wind,now);float aws=wind?n.wind.a:NAN,awa=wind?n.wind.b:NAN;

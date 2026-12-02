@@ -44,13 +44,13 @@ jobs:
           Path('out/SHA256SUMS.txt').write_text(sha+'  instrument-full.bin\n')
           for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
               shutil.copyfile(Path('upstream')/n,Path('out')/n)
-          Path('out/manifest.json').write_text(json.dumps({'name':'Four-screen Marine Instruments (experimental)','version':'0.2','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=02','offset':0}]}]},indent=2))
+          Path('out/manifest.json').write_text(json.dumps({'name':'Four-screen Marine Instruments (experimental)','version':'0.3','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=03','offset':0}]}]},indent=2))
           print('Verified SHA256:',sha)
           PY
           git -C upstream rev-parse HEAD > out/upstream-commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: four-screen-instrument-v02
+          name: four-screen-instrument-v03
           path: out/
           if-no-files-found: error
   publish:
@@ -65,15 +65,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - name: Confirm build is still current
+        run: git diff --exit-code "$GITHUB_SHA" HEAD -- instrument .github/workflows/instrument.yml
       - uses: actions/download-artifact@v4
         with:
-          name: four-screen-instrument-v02
+          name: four-screen-instrument-v03
           path: web/instrument
       - name: Verify and prepare separate installer
         run: |
           cd web/instrument
           sha256sum -c SHA256SUMS.txt
-          cp ../../instrument/index.html index.html
+          git show "$GITHUB_SHA:instrument/index.html" > index.html
           cd ../..
           python - <<'PY'
           from pathlib import Path
@@ -89,7 +91,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add web/instrument web/index.html
           if ! git diff --cached --quiet; then
-            git commit -m "Publish four-screen marine instruments V0.2"
+            git commit -m "Publish four-screen marine instruments V0.3"
             git push origin HEAD:main
           fi
       - uses: actions/configure-pages@v5
