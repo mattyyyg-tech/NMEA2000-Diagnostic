@@ -1,1 +1,75 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NMEA 2000 Diagnostic Installer</title><style>body{font:18px system-ui;background:#101d2a;color:#eef6ff;margin:0}main{max-width:650px;margin:60px auto;padding:24px}section{background:#1b3043;border-radius:16px;padding:24px}a{color:#8edaff}button{padding:14px;font:inherit}small{color:#bacbd9}</style><script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script></head><body><main><h1>NMEA 2000 Diagnostic</h1><section><h2>Waveshare 4-inch Rev 4.0</h2><p>480 × 480 • ESP32-S3 • Experimental passive CAN diagnostics</p><p id="status">No approved firmware release is available.</p><div id="installer" hidden><p>Disconnect the display from the marine network and back up its existing firmware before installation. Installation may erase existing settings.</p><label><input type="checkbox" id="ack"> I have backed up my device and disconnected it from the marine network.</label><p><esp-web-install-button id="flash" manifest="manifest.json" hidden></esp-web-install-button></p></div><p>Use Chrome or Edge on a desktop with a USB data cable.</p><a href="https://github.com/mattyyyg-tech/NMEA2000-Diagnostic/actions">Build status</a></section><p><small>Noncommercial project. Upstream: Boating with the Baileys Marine-Displays. See repository for licensing.</small></p></main><script>document.getElementById('ack').onchange=e=>document.getElementById('flash').hidden=!e.target.checked;fetch('release.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(r=>{if(r.approved===true){document.getElementById('status').textContent='Approved experimental release: '+r.version;document.getElementById('installer').hidden=false}}).catch(()=>{});</script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NMEA 2000 Diagnostic — Experimental Firmware Installer</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{font:17px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;background:#101d2a;color:#eef6ff;margin:0}
+main{max-width:740px;margin:45px auto;padding:20px}
+section{background:#1b3043;border:1px solid #38546d;border-radius:16px;padding:26px}
+h1{font-size:2rem;margin-bottom:5px}h2{font-size:1.3rem}a{color:#8edaff}
+.label{font-size:.9rem;text-transform:uppercase;letter-spacing:.07em;color:#addaf0}
+#status{font-weight:700}
+.notice{padding:15px;background:#493b29;border:1px solid #b99554;border-radius:10px}
+#installer[hidden],#flash[hidden]{display:none!important}
+#installer{margin-top:18px}
+.ack{display:block;line-height:1.5;margin:20px 0}
+.ack input{width:20px;height:20px;vertical-align:middle}
+esp-web-install-button{--esp-tools-button-color:#20a4e0;--esp-tools-button-text-color:#071e2b}
+small{color:#bacbd9}
+footer{margin:20px 0;font-size:.86rem}
+</style>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+</head>
+<body><main>
+<div class="label">Waveshare ESP32-S3 • 4-inch Rev 4.0 • 480 × 480</div>
+<h1>NMEA 2000 Diagnostic</h1>
+<p>USB firmware installer for the experimental, listen-only marine network analyser.</p>
+<section>
+<h2>Firmware installation</h2>
+<p id="status" role="status">Checking published firmware release…</p>
+<div class="notice">
+<strong>Important: experimental and not hardware-tested.</strong>
+This firmware replaces your existing Bailey gauge program. It may not work correctly, and installation can erase settings. Recovering the original program may require reflashing it. Do not connect your screen to the NMEA 2000 backbone during first testing.
+</div>
+<div id="installer" hidden>
+<label class="ack">
+<input type="checkbox" id="ack">
+I understand the risk, have disconnected the marine network, and have a way to restore my original firmware.
+</label>
+<esp-web-install-button id="flash" manifest="manifest.json" hidden></esp-web-install-button>
+<p><small>Use Chrome or Microsoft Edge on a desktop computer, with a USB data cable. Select your ESP32-S3 USB port when asked.</small></p>
+<p><a href="diagnostic-full.bin" download>Download experimental firmware binary</a></p>
+<p><a href="manifest.json">View ESP Web Tools installation manifest</a></p>
+</div>
+<p id="unavailable">The installer will activate only when the firmware binary has been published and checked.</p>
+</section>
+<footer>
+<a href="https://github.com/mattyyyg-tech/NMEA2000-Diagnostic/actions">GitHub build status</a>
+ · <a href="LICENSE.md">Upstream licence (noncommercial)</a>
+ · <a href="THIRD-PARTY-NOTICES.md">Third-party notices</a>
+</footer>
+</main>
+<script>
+const status = document.getElementById('status');
+document.getElementById('ack').addEventListener('change', e => {
+ document.getElementById('flash').hidden = !e.target.checked;
+});
+fetch('release.json', {cache:'no-store'}).then(r => {
+ if (!r.ok) throw new Error('Release metadata unavailable');
+ return r.json();
+}).then(release => {
+ if(release.approved === true && release.hardware_tested === false && typeof release.sha256 === 'string') {
+   status.textContent = 'Experimental firmware available: ' + release.version + ' (not hardware-tested)';
+   document.getElementById('installer').hidden = false;
+   document.getElementById('unavailable').hidden = true;
+ } else {
+   status.textContent = 'No published experimental firmware available.';
+ }
+}).catch(() => {
+ status.textContent = 'Could not verify firmware publication. Installation disabled.';
+});
+</script></body></html>
