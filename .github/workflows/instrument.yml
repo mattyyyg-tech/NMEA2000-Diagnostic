@@ -1,0 +1,100 @@
+name: Build and publish four-screen instruments
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'instrument/**'
+      - '.github/workflows/instrument.yml'
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch pinned Bailey source
+        run: |
+          git init upstream
+          git -C upstream remote add origin https://github.com/Boatingwiththebaileys/Marine-Displays.git
+          git -C upstream fetch --depth 1 origin ec415f3c1cc230891cd7586690fbbd928dca1cc3
+          git -C upstream checkout --detach FETCH_HEAD
+      - name: Install compiler
+        run: python -m pip install platformio
+      - name: Apply four-screen source
+        run: python instrument/apply.py upstream
+      - name: Compile complete Waveshare firmware
+        working-directory: upstream/ESP32-S3_Square_Display-NMEA
+        run: pio run -e waveshare_square
+      - name: Merge and verify full flash image
+        run: |
+          python upstream/tools/merge_firmware.py upstream/ESP32-S3_Square_Display-NMEA waveshare_square out/instrument-full.bin
+          python - <<'PY'
+          import hashlib,json,shutil
+          from pathlib import Path
+          p=Path('out/instrument-full.bin')
+          b=p.read_bytes()
+          assert 0x100000<len(b)<16*1024*1024
+          assert b[0]==0xe9 and b[0x8000:0x8002]==bytes.fromhex('aa50') and b[0x100000]==0xe9
+          sha=hashlib.sha256(b).hexdigest()
+          Path('out/SHA256SUMS.txt').write_text(sha+'  instrument-full.bin\n')
+          for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
+              shutil.copyfile(Path('upstream')/n,Path('out')/n)
+          Path('out/manifest.json').write_text(json.dumps({'name':'Four-screen Marine Instruments (experimental)','version':'0.1','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=01','offset':0}]}]},indent=2))
+          print('Verified SHA256:',sha)
+          PY
+          git -C upstream rev-parse HEAD > out/upstream-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: four-screen-instrument-v01
+          path: out/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: four-screen-instrument-v01
+          path: web/instrument
+      - name: Verify and prepare separate installer
+        run: |
+          cd web/instrument
+          sha256sum -c SHA256SUMS.txt
+          cp ../../instrument/index.html index.html
+          cd ../..
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('web/index.html')
+          s=p.read_text()
+          if 'instrument/' not in s:
+              s=s.replace('<h1>NMEA 2000 Diagnostic</h1>','<h1>NMEA 2000 Diagnostic</h1><p><a href="instrument/">Four-screen marine instrument firmware</a></p>')
+          p.write_text(s)
+          PY
+      - name: Commit separate instrument release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/instrument web/index.html
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish four-screen marine instruments V0.1"
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - uses: actions/deploy-pages@v4
+        id: deployment
