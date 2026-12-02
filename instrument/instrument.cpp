@@ -229,18 +229,19 @@ void renderDepth(uint32_t now,float sog,float raw,bool held,uint32_t age){
  lv_label_set_text(depthInfo,b);center(depthInfo,327);
  if(uint32_t(now-lastGraphDraw)<500&&lastGraphDraw)return;lastGraphDraw=now;
  uint32_t span=uint32_t(historyMinutes)*60000u;
- float bins[GW];for(int x=0;x<GW;x++)bins[x]=NAN;
- float deepest=isfinite(clearance)?fmaxf(0,clearance):0;
+ float bins[GW];bool gap[GW]={};for(int x=0;x<GW;x++)bins[x]=NAN;
+ float deepest=isfinite(clearance)&&(!held||age<5000)?fmaxf(0,clearance):0;
  if(offsetSet)for(unsigned k=0;k<histCount;k++){
-  auto q=history[(histNext+HIST-1-k)%HIST];uint32_t age=now-q.at;if(age>span)break;if(!isfinite(q.raw))continue;
-  float z=q.raw+offset;deepest=fmaxf(deepest,z);
+  auto q=history[(histNext+HIST-1-k)%HIST];uint32_t age=now-q.at;if(age>span)break;
   int x=GW-1-int(uint64_t(age)*(GW-1)/span);
+  if(!isfinite(q.raw)){gap[x]=true;continue;}
+  float z=q.raw+offset;deepest=fmaxf(deepest,z);
   if(!isfinite(bins[x])||z<bins[x])bins[x]=z; // retain the shallowest reading in each pixel bucket
  }
  // Join adjacent valid 500ms samples across pixels; never bridge a gap
  // wider than one second of history. This avoids fabricating lost depth data.
  int previous=-1;int maxGap=int(1000u*(GW-1)/span)+1;
- for(int x=0;x<GW;x++)if(isfinite(bins[x])){if(previous>=0&&x-previous<=maxGap){float z0=bins[previous],z1=bins[x];for(int k=previous+1;k<x;k++)bins[k]=z0+(z1-z0)*float(k-previous)/float(x-previous);}previous=x;}
+ for(int x=0;x<GW;x++){if(gap[x]&&!isfinite(bins[x])){previous=-1;continue;}if(isfinite(bins[x])){if(previous>=0&&x-previous<=maxGap){float z0=bins[previous],z1=bins[x];for(int k=previous+1;k<x;k++)if(!gap[k])bins[k]=z0+(z1-z0)*float(k-previous)/float(x-previous);}previous=x;}}
  // Strict next 5m boundary; keep the whole visible history in range.
  float scale=fmaxf(10,5*(floorf(deepest/5)+1));
  for(int i=0;i<4;i++){snprintf(b,sizeof b,"%.1f",scale*i/3);lv_label_set_text(axis[i],b);}
@@ -470,11 +471,13 @@ void instrument_poll(){
  if(lv_scr_act()==pages[1])show(1,tws,twa,why);
  float lat=fresh(n.position,now)?n.position.a:NAN,lon=fresh(n.position,now)?n.position.b:NAN;
  float depth=fresh(n.depth,now)?n.depth.a:NAN;
- captureDepth(now,depth);
- // Hold the last valid raw sample for the numeric display only, never for
- // the history recorder or anchor-watch data. A valid zero is not discarded.
+ // Bridge brief dropouts using the last actual measurement, not the last
+ // invalid message. After five seconds without valid data, record a gap.
  bool held=!isfinite(depth)&&n.lastGoodDepth.valid;
+ uint32_t depthAge=n.lastGoodDepth.valid?uint32_t(now-n.lastGoodDepth.at):0;
  float shown=held?n.lastGoodDepth.a:depth;
+ float graphDepth=held&&depthAge<5000?n.lastGoodDepth.a:depth;
+ captureDepth(now,graphDepth);
  if(lv_scr_act()==pages[4])renderDepth(now,s,shown,held,held?uint32_t(now-n.lastGoodDepth.at):0);
  pollPolar(now,n,tws,twa,s,motor);
  // Keep anchor monitoring running even when another page is displayed.
