@@ -73,7 +73,7 @@ void makeFace(){
 }
 void buildDial(int i){
  auto p=pages[i]; if(face){auto c=lv_canvas_create(p);lv_canvas_set_buffer(c,face,W,W,LV_IMG_CF_TRUE_COLOR);lv_obj_set_pos(c,0,0);lv_obj_clear_flag(c,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_flag(c,LV_OBJ_FLAG_GESTURE_BUBBLE);}
- for(int a:{0,35,60,90,120,150,180,210,240,270,300,325}){
+ for(int a:{0,30,60,90,120,150,180,210,240,270,300,330}){
   char t[12];snprintf(t,sizeof t,"%d°",a>180?360-a:a);
   text(p,t,&inter_24,C+int(210*sinf(a*RAD)),C-int(210*cosf(a*RAD)));
  }

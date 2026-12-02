@@ -26,10 +26,10 @@ footer{margin:20px 0;font-size:.86rem}
 </head>
 <body><main>
 <div class="label">Waveshare ESP32-S3 • 4-inch Rev 4.0 • 480 × 480</div>
-<h1>NMEA 2000 Diagnostic</h1><p><a href="instrument/">Four-screen marine instrument firmware</a></p>
-<p>USB firmware installer for the experimental, listen-only marine network analyser.</p>
+<h1>NMEA 2000 Firmware Installer</h1>
+<p>Choose the firmware you want to install on your Waveshare display. Each option replaces the firmware currently installed.</p>
 <section>
-<h2>Firmware installation</h2>
+<h2>Option 1 — NMEA 2000 Diagnostic</h2>
 <p id="status" role="status">Checking published firmware release…</p>
 <div class="notice">
 <strong>Important: experimental and not hardware-tested.</strong>
@@ -46,7 +46,7 @@ I understand the risk, have disconnected the marine network, and have a way to r
 <p><a href="manifest.json">View ESP Web Tools installation manifest</a></p>
 </div>
 <p id="unavailable">The installer will activate only when the firmware binary has been published and checked.</p>
-</section><section><h2>Download SD card log (V0.9)</h2><p>Stop recording on the instrument, close the installer serial connection, and connect USB-C.</p><button id="logs">Download latest log</button><p id="logstatus"></p></section>
+</section><section style="margin-top:16px"><h2>Option 2 — Four-screen Marine Instruments</h2><p>Apparent wind, true wind, anchor watch and AIS radar-style display. Swipe horizontally to switch screens.</p><p id="instrumentStatus" role="status">Checking instrument firmware availability…</p><p><small>Experimental. True wind needs valid compass data. Anchor and AIS are not safety-certified.</small></p><div id="instrumentInstaller" hidden><label class="ack"><input type="checkbox" id="instrumentAck"> I have disconnected the NMEA 2000 network and its power, and have a backup of the original firmware.</label><esp-web-install-button id="instrumentFlash" manifest="instrument/manifest.json?v=02" hidden style="display:none"></esp-web-install-button><p><a href="instrument/instrument-full.bin?v=02" download>Download full instrument binary</a> · <a href="instrument/SHA256SUMS.txt">SHA-256</a></p></div></section><section style="margin-top:16px"><h2>Download SD card log (V0.9)</h2><p>Stop recording on the instrument, close the installer serial connection, and connect USB-C.</p><button id="logs">Download latest log</button><p id="logstatus"></p></section>
 <footer>
 <a href="https://github.com/mattyyyg-tech/NMEA2000-Diagnostic/actions">GitHub build status</a>
  · <a href="LICENSE.md">Upstream licence (noncommercial)</a>
@@ -72,5 +72,12 @@ fetch('release.json?v=09', {cache:'no-store'}).then(r => {
 }).catch(() => {
  status.textContent = 'Could not verify firmware publication. Installation disabled.';
 });
+const instrumentFlash=document.getElementById('instrumentFlash');
+document.getElementById('instrumentAck').addEventListener('change',e=>{instrumentFlash.hidden=!e.target.checked;instrumentFlash.style.display=e.target.checked?'':'none';});
+fetch('instrument/manifest.json?v=02',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Not published');return r.json();}).then(m=>{
+ if(m.version!=='0.2'||m.builds?.[0]?.parts?.[0]?.path!=='instrument-full.bin?v=02')throw Error('Updated build not published');
+ document.getElementById('instrumentStatus').textContent='Marine Instruments V0.2 available (not hardware-tested)';
+ document.getElementById('instrumentInstaller').hidden=false;
+}).catch(()=>{document.getElementById('instrumentStatus').textContent='Marine Instruments V0.2 is not yet published. Installation disabled.';});
 document.getElementById('logs').onclick=async()=>{let port,reader,writer;const st=document.getElementById('logstatus');try{port=await navigator.serial.requestPort();await port.open({baudRate:115200});reader=port.readable.getReader();writer=port.writable.getWriter();await writer.write(new TextEncoder().encode('N2KLOG\n'));let pending='',data='',size=-1;const decoder=new TextDecoder();let timeout=setTimeout(()=>reader.cancel(),15000);while(true){const r=await reader.read();if(r.done)throw Error('Transfer ended or timed out');clearTimeout(timeout);timeout=setTimeout(()=>reader.cancel(),15000);let chunk=decoder.decode(r.value,{stream:true});if(size<0){pending+=chunk;const m=pending.match(/BEGINLOG (\d+)\r?\n/);if(!m){if(pending.includes('NOLOG'))throw Error('No stopped recording available');pending=pending.slice(-1024);continue;}size=Number(m[1]);chunk=pending.slice(m.index+m[0].length);}data+=chunk;st.textContent='Receiving '+Math.min(data.length,size)+' / '+size+' bytes';if(data.length>=size){clearTimeout(timeout);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data.slice(0,size)],{type:'text/csv'}));a.download='nmea2000-log.csv';a.click();st.textContent='Download complete';break;}}}catch(e){st.textContent=e.message;}finally{if(reader)reader.releaseLock();if(writer)writer.releaseLock();if(port)await port.close().catch(()=>{});}};
 </script></body></html>
