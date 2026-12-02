@@ -10,8 +10,24 @@
 #include "nmea2000_config.h"
 #include <vector>
 #include <algorithm>
+#include <cmath>
 struct Def {uint32_t p; const char* name; int bit,len; bool sign; double scale,offset; const char* unit; double factor; const char* display; int ref=-1;};
 static const Def defs[]={
+{0,"Calculated water wind speed",0,0,false,0,0,"",1,"kn"},
+{0,"Calculated water wind angle",0,0,false,0,0,"",1,"deg"},
+{0,"Calculated ground wind speed",0,0,false,0,0,"",1,"kn"},
+{0,"Calculated ground wind direction",0,0,false,0,0,"",1,"deg T"},
+{0,"Calculated true heading",0,0,false,0,0,"",1,"deg T"},
+{0,"Calculated water wind direction",0,0,false,0,0,"",1,"deg T"},
+{127250,"True heading received",8,16,false,.0001,0,"rad",57.2957795,"deg T",0},
+{127250,"Magnetic heading received",8,16,false,.0001,0,"rad",57.2957795,"deg M",1},
+{127250,"Heading variation",40,16,true,.0001,0,"rad",57.2957795,"deg"},
+{127250,"Heading reference",56,2,false,1,0,"enum",1,""},
+{127251,"Rate of turn",8,32,true,3.125e-8,0,"rad/s",57.2957795,"deg/s"},
+{130306,"True wind speed (water)",8,16,false,.01,0,"m/s",1.943844,"kn",4},
+{130306,"True wind speed (north)",8,16,false,.01,0,"m/s",1.943844,"kn",0},
+{130306,"Magnetic wind direction",24,16,false,.0001,0,"rad",57.2957795,"deg M",1},
+
 {126992,"System time: source",8,4,false,1,0,"enum",1,"enum"},
 {126992,"System date",16,16,false,1,0,"days",1,"days"},
 {126992,"System time UTC",32,32,false,0.0001,0,"s",1,"s"},
@@ -60,6 +76,32 @@ static uint32_t pgn(uint32_t id){uint32_t p=(id>>8)&0x3ffff; return ((p>>8)&255)
 static bool match(const Def& d,const Frame& f){return d.p==f.p&&(d.ref<0||d.ref==f.ref);}
 static bool value(const Def& d,const Frame& f,int64_t& raw){if(!d.len||d.bit+d.len>f.n*8)return false; uint64_t u=0; for(int i=0;i<d.len;i++)u|=uint64_t((f.b[(d.bit+i)/8]>>((d.bit+i)%8))&1)<<i; uint64_t max=(1ULL<<(d.len-(d.sign?1:0)))-1; raw=u; if(d.sign&&(u&(1ULL<<(d.len-1))))raw=int64_t(u)-(1LL<<d.len); return d.len<8 || raw<int64_t(max-1);}
 static bool fresh(const Frame& f){return millis()-f.at<5000;}
+static double wrap(double a){a=fmod(a,2*PI);return a<0?a+2*PI:a;}
+static bool readField(const Frame& f,int bit,int len,bool sign,double scale,double& out){
+ Def d={f.p,"",bit,len,sign,scale,0,"",1,""};int64_t raw;if(!value(d,f,raw))return false;out=raw*scale;return true;
+}
+static bool latestField(uint32_t p,int ref,int bit,int len,bool sign,double scale,double& out){
+ const Frame* best=nullptr;double v;for(auto& f:frames)if(f.p==p&&(ref<0||f.ref==ref)&&fresh(f)&&readField(f,bit,len,sign,scale,v)&&(!best||millis()-f.at<millis()-best->at)){best=&f;out=v;}return best!=nullptr;
+}
+static bool trueHeading(double& h){
+ if(latestField(127250,0,8,16,false,.0001,h)&&h<=2*PI)return true;
+ double m,v;if(!latestField(127250,1,8,16,false,.0001,m)||m>2*PI)return false;
+ if(!latestField(127250,1,40,16,true,.0001,v)&&!latestField(127258,-1,32,16,true,.0001,v))return false;
+ h=wrap(m+v);return true;
+}
+static bool calculated(int i,double& result){
+ double h;if(i==4){if(!trueHeading(h))return false;result=h*RAD_TO_DEG;return true;}
+ double a,w;const Frame* best=nullptr;
+ for(auto& f:frames){double aa,ww;if(f.p==130306&&f.ref==2&&fresh(f)&&readField(f,24,16,false,.0001,aa)&&aa<=2*PI&&readField(f,8,16,false,.01,ww)&&(!best||millis()-f.at<millis()-best->at)){best=&f;a=aa;w=ww;}}
+ if(!best)return false;
+ double x=w*cos(a),y=w*sin(a),speed;
+ if(i==0||i==1||i==5){if(!latestField(128259,-1,8,16,false,.01,speed))return false;x-=speed;if(i==0){result=hypot(x,y)*1.943844;return true;}if(hypot(x,y)<.01)return false;double angle=atan2(y,x);if(i==5){if(!trueHeading(h))return false;angle+=h;}result=wrap(angle)*RAD_TO_DEG;return true;}
+ if(!trueHeading(h))return false;
+ const Frame* gps=nullptr;double cog,sog;for(auto& f:frames){double c,g;if(f.p==129026&&f.ref==0&&fresh(f)&&readField(f,16,16,false,.0001,c)&&c<=2*PI&&readField(f,32,16,false,.01,g)&&(!gps||millis()-f.at<millis()-gps->at)){gps=&f;cog=c;sog=g;}}
+ if(!gps)return false;
+ x=w*cos(h+a)-sog*cos(cog);y=w*sin(h+a)-sog*sin(cog);
+ if(i==2){result=hypot(x,y)*1.943844;return true;}if(hypot(x,y)<.01)return false;result=wrap(atan2(y,x))*RAD_TO_DEG;return true;
+}
 static void back(lv_event_t*){selected=-1;lv_scr_load(list);}
 static void click(lv_event_t* e){selected=int(intptr_t(lv_event_get_user_data(e)));lv_scr_load(detail);last=0;}
 static lv_obj_t* label(lv_obj_t* parent,const char* s){auto l=lv_label_create(parent);lv_label_set_text(l,s);return l;}
@@ -77,7 +119,7 @@ static void wifiToggle(lv_event_t*) {
   lv_label_set_text(wifiText,WiFi.getMode()==WIFI_OFF?"Wi-Fi OFF":"Wi-Fi ON");
 }
 void diagnostic_begin(){WiFi.persistent(false);WiFi.softAPdisconnect(true);WiFi.disconnect(true);WiFi.mode(WIFI_OFF);frames.reserve(512); list=lv_obj_create(NULL);detail=lv_obj_create(NULL);lv_obj_set_style_bg_color(list,lv_color_black(),0);lv_obj_set_style_text_color(list,lv_color_white(),0);lv_obj_set_style_bg_color(detail,lv_color_black(),0);lv_obj_set_style_text_color(detail,lv_color_white(),0);status=label(list,"NMEA 2000 - starting");lv_obj_align(status,LV_ALIGN_TOP_MID,0,8);auto wifiButton=lv_btn_create(list);lv_obj_set_size(wifiButton,130,36);lv_obj_align(wifiButton,LV_ALIGN_TOP_RIGHT,-8,32);wifiText=label(wifiButton,"Wi-Fi OFF");lv_obj_center(wifiText);lv_obj_add_event_cb(wifiButton,wifiToggle,LV_EVENT_CLICKED,nullptr);body=lv_obj_create(list);lv_obj_set_style_bg_color(body,lv_color_black(),0);lv_obj_set_style_border_width(body,0,0);lv_obj_set_style_pad_all(body,8,0);lv_obj_set_size(body,480,400);lv_obj_align(body,LV_ALIGN_BOTTOM_MID,0,0);lv_obj_set_flex_flow(body,LV_FLEX_FLOW_COLUMN);for(unsigned i=0;i<sizeof(defs)/sizeof(*defs);i++)addrow(defs[i].name,i);auto b=lv_btn_create(detail);lv_obj_set_size(b,100,40);lv_obj_align(b,LV_ALIGN_TOP_LEFT,5,5);lv_obj_center(label(b,"BACK"));lv_obj_add_event_cb(b,back,LV_EVENT_CLICKED,NULL);lv_scr_load(list);twai_general_config_t g=TWAI_GENERAL_CONFIG_DEFAULT((gpio_num_t)CAN_TX_PIN,(gpio_num_t)CAN_RX_PIN,TWAI_MODE_LISTEN_ONLY);g.tx_queue_len=0;g.rx_queue_len=512;twai_timing_config_t t=TWAI_TIMING_CONFIG_250KBITS();twai_filter_config_t a=TWAI_FILTER_CONFIG_ACCEPT_ALL();ready=twai_driver_install(&g,&t,&a)==ESP_OK&&twai_start()==ESP_OK;}
-void diagnostic_poll(){twai_message_t m;for(int k=0;ready&&k<128&&twai_receive(&m,0)==ESP_OK;k++){if(!m.extd||m.rtr||m.data_length_code>8)continue;Frame f={};f.id=m.identifier;f.p=pgn(f.id);f.src=f.id&255;f.dst=((f.id>>16)&255)<240?(f.id>>8)&255:255;f.n=m.data_length_code;f.at=millis();memcpy(f.b,m.data,f.n);if(!assemble(f))continue;f.ref=f.p==130306&&f.n>5?f.b[5]&7:255;f.instance=(f.p==127505||f.p==127488||f.p==127508||f.p==127489||f.p==127493)&&f.n?(f.p==127505?f.b[0]&15:f.b[0]):255;auto it=std::find_if(frames.begin(),frames.end(),[&](const Frame& x){return x.p==f.p&&x.src==f.src&&x.dst==f.dst&&x.ref==f.ref&&x.instance==f.instance;});if(it!=frames.end()){f.count=it->count+1;*it=f;}else if(frames.size()<512){f.count=1;frames.push_back(f);}else dropped++;}
+void diagnostic_poll(){twai_message_t m;for(int k=0;ready&&k<128&&twai_receive(&m,0)==ESP_OK;k++){if(!m.extd||m.rtr||m.data_length_code>8)continue;Frame f={};f.id=m.identifier;f.p=pgn(f.id);f.src=f.id&255;f.dst=((f.id>>16)&255)<240?(f.id>>8)&255:255;f.n=m.data_length_code;f.at=millis();memcpy(f.b,m.data,f.n);if(!assemble(f))continue;f.ref=f.p==130306&&f.n>5?f.b[5]&7:f.p==127250&&f.n>7?f.b[7]&3:f.p==129026&&f.n>1?f.b[1]&3:255;f.instance=(f.p==127505||f.p==127488||f.p==127508||f.p==127489||f.p==127493)&&f.n?(f.p==127505?f.b[0]&15:f.b[0]):255;auto it=std::find_if(frames.begin(),frames.end(),[&](const Frame& x){return x.p==f.p&&x.src==f.src&&x.dst==f.dst&&x.ref==f.ref&&x.instance==f.instance;});if(it!=frames.end()){f.count=it->count+1;*it=f;}else if(frames.size()<512){f.count=1;frames.push_back(f);}else dropped++;}
 if(millis()-last<500)return;last=millis();char s[128];twai_status_info_t st={};if(ready)twai_get_status_info(&st);snprintf(s,sizeof s,"%s | %u streams | lost %lu",ready?"LISTEN ONLY":"CAN FAILED",unsigned(frames.size()),(unsigned long)(dropped+st.rx_missed_count+st.rx_overrun_count));lv_label_set_text(status,s);const int N=sizeof(defs)/sizeof(*defs);for(auto& f:frames){bool known=false;for(auto& d:defs)if(d.p==f.p)known=true;if(!known&&std::find(unknown.begin(),unknown.end(),f.p)==unknown.end()&&unknown.size()<100){unknown.push_back(f.p);snprintf(s,sizeof s,"PGN %lu (raw)",(unsigned long)f.p);addrow(s,N+unknown.size()-1);}}
-for(unsigned i=0;i<labels.size();i++){bool ok=false;bool seen=false;strcpy(s,"NO DATA");for(auto& f:frames){if(i<N?match(defs[i],f):f.p==unknown[i-N]){seen=true;if(!fresh(f))continue;int64_t r;if(i>=N||!defs[i].len){strcpy(s,"RAW RX");ok=true;break;}if(value(defs[i],f,r)){auto& d=defs[i];snprintf(s,sizeof s,"%.3g %s",(r*d.scale+d.offset)*d.factor,d.display);ok=true;break;}}}if(!ok&&seen)strcpy(s,"LAST RX");lv_label_set_text(labels[i],s);lv_obj_set_style_text_color(labels[i],lv_color_hex(ok?0x44ee77:seen?0xffcc44:0xff5555),0);}
-if(selected<0)return;static lv_obj_t* pane=nullptr;if(!pane){pane=lv_obj_create(detail);lv_obj_set_style_bg_color(pane,lv_color_black(),0);lv_obj_set_style_text_color(pane,lv_color_white(),0);lv_obj_set_style_border_width(pane,0,0);lv_obj_set_size(pane,480,430);lv_obj_align(pane,LV_ALIGN_BOTTOM_MID,0,0);lv_obj_set_flex_flow(pane,LV_FLEX_FLOW_COLUMN);}static int prev=-2;static lv_obj_t* txt=nullptr;if(prev!=selected||!txt){lv_obj_clean(pane);txt=label(pane,"");lv_obj_set_width(txt,430);lv_obj_set_style_text_font(txt,DIAG_FONT,0);lv_label_set_long_mode(txt,LV_LABEL_LONG_WRAP);prev=selected;}String out=selected<N?defs[selected].name:"Unknown PGN";out+="\n";for(auto& f:frames){if(!(selected<N?match(defs[selected],f):f.p==unknown[selected-N]))continue;snprintf(s,sizeof s,"\nPGN %lu  ID %08lX\nSource %u  Destination %u\nPriority %u  Payload bytes %u\nAge %lu ms  Count %lu\nHEX: ",(unsigned long)f.p,(unsigned long)f.id,f.src,f.dst,unsigned(f.id>>26)&7,f.n,(unsigned long)(millis()-f.at),(unsigned long)f.count);out+=s;if(f.p>=130816&&f.p<=131071&&f.n>=2){unsigned manufacturer=(f.b[0]|(f.b[1]<<8))&2047;snprintf(s,sizeof s,"Manufacturer code: %u\n",manufacturer);out+=s;}for(int j=0;j<f.n;j++){snprintf(s,sizeof s,"%02X ",f.b[j]);out+=s;}out+="\nBIN: ";for(int j=0;j<f.n;j++){for(int b=7;b>=0;b--)out+=((f.b[j]>>b)&1)?'1':'0';out+=' ';}out+='\n';for(auto& d:defs){int64_t r;if(match(d,f)&&value(d,f,r)){snprintf(s,sizeof s,"%s\nRaw %lld | %.7g %s\n%.7g %s | bit %d len %d\n",d.name,(long long)r,r*d.scale+d.offset,d.unit,(r*d.scale+d.offset)*d.factor,d.display,d.bit,d.len);out+=s;}}if(out.length()>12000){out+="\nDisplay limit reached";break;}}if(out.indexOf("Source")<0)out+="No frames received";lv_label_set_text(txt,out.c_str());}
+for(unsigned i=0;i<labels.size();i++){bool ok=false;bool seen=false;strcpy(s,"NO DATA");if(i<6){double v;if(calculated(i,v)){snprintf(s,sizeof s,"%.1f %s",v,defs[i].display);ok=true;}else strcpy(s,"NEED INPUT");}else for(auto& f:frames){if(i<N?match(defs[i],f):f.p==unknown[i-N]){seen=true;if(!fresh(f))continue;int64_t r;if(i>=N||!defs[i].len){strcpy(s,"RAW RX");ok=true;break;}if(value(defs[i],f,r)){auto& d=defs[i];snprintf(s,sizeof s,"%.3g %s",(r*d.scale+d.offset)*d.factor,d.display);ok=true;break;}}}if(!ok&&seen)strcpy(s,"LAST RX");lv_label_set_text(labels[i],s);lv_obj_set_style_text_color(labels[i],lv_color_hex(ok?0x44ee77:seen?0xffcc44:0xff5555),0);}
+if(selected<0)return;static lv_obj_t* pane=nullptr;if(!pane){pane=lv_obj_create(detail);lv_obj_set_style_bg_color(pane,lv_color_black(),0);lv_obj_set_style_text_color(pane,lv_color_white(),0);lv_obj_set_style_border_width(pane,0,0);lv_obj_set_size(pane,480,430);lv_obj_align(pane,LV_ALIGN_BOTTOM_MID,0,0);lv_obj_set_flex_flow(pane,LV_FLEX_FLOW_COLUMN);}static int prev=-2;static lv_obj_t* txt=nullptr;if(prev!=selected||!txt){lv_obj_clean(pane);txt=label(pane,"");lv_obj_set_width(txt,430);lv_obj_set_style_text_font(txt,DIAG_FONT,0);lv_label_set_long_mode(txt,LV_LABEL_LONG_WRAP);prev=selected;}String out=selected<N?defs[selected].name:"Unknown PGN";out+="\n";if(selected<6){double v;if(calculated(selected,v)){snprintf(s,sizeof s,"Calculated: %.2f %s\n",v,defs[selected].display);out+=s;}else out+="Required fresh inputs missing or invalid.\n";out+="Local calculation only. Water wind uses apparent wind and water speed; ground wind uses apparent wind, true heading and true GPS course/speed. Heading uses received true heading or magnetic heading plus variation. Assumes negligible leeway.\n";lv_label_set_text(txt,out.c_str());return;}for(auto& f:frames){if(!(selected<N?match(defs[selected],f):f.p==unknown[selected-N]))continue;snprintf(s,sizeof s,"\nPGN %lu  ID %08lX\nSource %u  Destination %u\nPriority %u  Payload bytes %u\nAge %lu ms  Count %lu\nHEX: ",(unsigned long)f.p,(unsigned long)f.id,f.src,f.dst,unsigned(f.id>>26)&7,f.n,(unsigned long)(millis()-f.at),(unsigned long)f.count);out+=s;if(f.p>=130816&&f.p<=131071&&f.n>=2){unsigned manufacturer=(f.b[0]|(f.b[1]<<8))&2047;snprintf(s,sizeof s,"Manufacturer code: %u\n",manufacturer);out+=s;}for(int j=0;j<f.n;j++){snprintf(s,sizeof s,"%02X ",f.b[j]);out+=s;}out+="\nBIN: ";for(int j=0;j<f.n;j++){for(int b=7;b>=0;b--)out+=((f.b[j]>>b)&1)?'1':'0';out+=' ';}out+='\n';for(auto& d:defs){int64_t r;if(match(d,f)&&value(d,f,r)){snprintf(s,sizeof s,"%s\nRaw %lld | %.7g %s\n%.7g %s | bit %d len %d\n",d.name,(long long)r,r*d.scale+d.offset,d.unit,(r*d.scale+d.offset)*d.factor,d.display,d.bit,d.len);out+=s;}}if(out.length()>12000){out+="\nDisplay limit reached";break;}}if(out.indexOf("Source")<0)out+="No frames received";lv_label_set_text(txt,out.c_str());}
