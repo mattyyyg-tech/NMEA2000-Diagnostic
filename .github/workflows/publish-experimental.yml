@@ -14,14 +14,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == '130fba5d2a586ddf5d69d1921b2a7975b09e7330'
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == 'e45224ea67acd1fa7c2a331a72ec6e6ccc43e49f'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Download approved V0.4 build
+      - name: Download approved V0.6 build
         uses: actions/download-artifact@v4
         with:
           name: experimental-firmware
@@ -51,15 +51,15 @@ jobs:
               shutil.copyfile(Path('release-artifact/upstream')/name, root/name)
           manifest = {
             'name': 'NMEA 2000 Diagnostic Experimental',
-            'version': '0.4',
+            'version': '0.6',
             'new_install_prompt_erase': True,
             'builds': [{'chipFamily': 'ESP32-S3',
-                        'parts': [{'path': 'diagnostic-full.bin', 'offset': 0}]}],
+                        'parts': [{'path': 'diagnostic-full.bin?v=06', 'offset': 0}]}],
           }
           release = {
             'approved': True,
             'hardware_tested': False,
-            'version': 'V0.4',
+            'version': 'V0.6',
             'source_workflow_run': ${{ github.event.workflow_run.id }},
             'sha256': digest,
             'flash_offset': 0,
@@ -78,7 +78,7 @@ jobs:
           if git diff --staged --quiet; then
             echo "Release files already present"
           else
-            git commit -m "Publish verified experimental V0.4 for ESP32-S3"
+            git commit -m "Publish verified experimental V0.6 for ESP32-S3"
             git push origin HEAD:main
           fi
       - uses: actions/configure-pages@v5
