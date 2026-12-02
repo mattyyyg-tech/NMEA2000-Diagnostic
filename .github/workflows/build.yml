@@ -1,10 +1,6 @@
 name: Build diagnostic firmware
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'diagnostic/**'
-      - '.github/workflows/build.yml'
 permissions:
   contents: read
 jobs:
