@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == 'e45224ea67acd1fa7c2a331a72ec6e6ccc43e49f'
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == '16847c8cb9e2cb2b1ad1271b9749e9773d8c947a'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
