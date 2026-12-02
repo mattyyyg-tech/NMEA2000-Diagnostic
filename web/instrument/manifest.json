@@ -1,13 +1,13 @@
 {
-  "name": "Four-screen Marine Instruments (experimental)",
-  "version": "0.3",
+  "name": "Five-screen Marine Instruments (experimental)",
+  "version": "0.5",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "instrument-full.bin?v=03",
+          "path": "instrument-full.bin?v=05",
           "offset": 0
         }
       ]
