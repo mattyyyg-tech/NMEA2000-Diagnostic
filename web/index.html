@@ -29,7 +29,7 @@ footer{margin:20px 0;font-size:.86rem}
 <h1>NMEA 2000 Diagnostic</h1>
 <p>USB firmware installer for the experimental, listen-only marine network analyser.</p>
 <section>
-<h2>Firmware installation</h2>
+<h2>Firmware installation — V0.4</h2>
 <p id="status" role="status">Checking published firmware release…</p>
 <div class="notice">
 <strong>Important: experimental and not hardware-tested.</strong>
@@ -40,7 +40,7 @@ This firmware replaces your existing Bailey gauge program. It may not work corre
 <input type="checkbox" id="ack">
 I understand the risk, have disconnected the marine network, and have a way to restore my original firmware.
 </label>
-<esp-web-install-button id="flash" manifest="manifest.json" hidden></esp-web-install-button>
+<esp-web-install-button id="flash" manifest="manifest.json?v=04" hidden></esp-web-install-button>
 <p><small>Use Chrome or Microsoft Edge on a desktop computer, with a USB data cable. Select your ESP32-S3 USB port when asked.</small></p>
 <p><a href="diagnostic-full.bin" download>Download experimental firmware binary</a></p>
 <p><a href="manifest.json">View ESP Web Tools installation manifest</a></p>
@@ -58,7 +58,7 @@ const status = document.getElementById('status');
 document.getElementById('ack').addEventListener('change', e => {
  document.getElementById('flash').hidden = !e.target.checked;
 });
-fetch('release.json', {cache:'no-store'}).then(r => {
+fetch('release.json?v=04', {cache:'no-store'}).then(r => {
  if (!r.ok) throw new Error('Release metadata unavailable');
  return r.json();
 }).then(release => {
