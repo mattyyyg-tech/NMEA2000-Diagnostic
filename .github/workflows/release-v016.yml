@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5961279c743efc72a13ab4dcccbac44286c35af1
+          ref: 90b023a9adf69006ce3ac664429f423e136e48b7
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -102,7 +102,7 @@ jobs:
           (dest/'SHA256SUMS.txt').write_text(sha+'  '+name+'\n')
           for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md','upstream-commit.txt'):
               shutil.copyfile(Path('out')/n,dest/n)
-          (dest/'release.json').write_text(json.dumps(dict(version='0.16',source_run=int('${{ github.run_id }}'),source_commit='5961279c743efc72a13ab4dcccbac44286c35af1',sha256=sha,hardware_tested=False),indent=2))
+          (dest/'release.json').write_text(json.dumps(dict(version='0.16',source_run=int('${{ github.run_id }}'),source_commit='90b023a9adf69006ce3ac664429f423e136e48b7',sha256=sha,hardware_tested=False),indent=2))
           h=dest/'index.html'; html=h.read_text()
           if "m.version==='0.16'" not in html:
               h.write_text(html.replace("m.version==='0.15'?", "m.version==='0.16'?'Automatic north-up / heading-up compass and active waypoint marker, with AIS vessel details. Experimental; physical testing outstanding.':m.version==='0.15'?"))
