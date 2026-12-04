@@ -1,0 +1,83 @@
+name: Publish verified V0.13
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/promote-v013.yml']
+permissions:
+  contents: write
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Check exact successful build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/${{ github.repository }}/actions/runs/47286395098 --jq '{head_sha,conclusion}' > run.json
+          python - <<'PY'
+          import json
+          r=json.load(open('run.json'))
+          assert r['head_sha']=='fb129908e6f3f770da712aff7cd3b883908a9c99' and r['conclusion']=='success'
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: marine-instruments-v013
+          run-id: 47286395098
+          github-token: ${{ github.token }}
+          path: out
+      - name: Validate and stage versioned binary
+        run: |
+          cd out
+          sha256sum -c SHA256SUMS.txt
+          cd ..
+          python - <<'PY'
+          import hashlib,json,shutil
+          from pathlib import Path
+          p=Path('out/instrument-full.bin'); b=p.read_bytes()
+          sha=hashlib.sha256(b).hexdigest()
+          assert sha=='4e13826a150d49a9e1e16399285352d2040493cd1560b648de359e67f5c700ca'
+          assert b[0]==0xe9 and b[0x8000:0x8002]==bytes.fromhex('aa50') and b[0x100000]==0xe9
+          m=json.loads(Path('out/manifest.json').read_text()); assert m['version']=='0.13'
+          dest=Path('web/instrument'); name='instrument-v0.13-'+sha[:12]+'.bin'
+          old=json.loads((dest/'manifest.json').read_text())
+          assert old['version'] in ('0.12','0.13')
+          if old['version']=='0.12':
+              (dest/'manifest-v012.json').write_text(json.dumps(old,indent=2)+'\n')
+          shutil.copyfile(p,dest/name)
+          m['name']='Marine Instruments V0.13 (experimental)'
+          m['builds'][0]['parts'][0]['path']=name
+          (dest/'manifest.json').write_text(json.dumps(m,indent=2)+'\n')
+          (dest/'SHA256SUMS.txt').write_text(sha+'  '+name+'\n')
+          for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md','upstream-commit.txt'):
+              shutil.copyfile(Path('out')/n,dest/n)
+          (dest/'release.json').write_text(json.dumps(dict(version='0.13',source_run=47286395098,source_commit='fb129908e6f3f770da712aff7cd3b883908a9c99',sha256=sha,hardware_tested=False),indent=2))
+          h=dest/'index.html'; html=h.read_text()
+          if "m.version==='0.13'" not in html:
+              h.write_text(html.replace("m.version==='0.12'?", "m.version==='0.13'?'High-contrast instruments, weather logging, guided compass calibration and Wi-Fi gateway. Experimental; some layouts retain previous rendering.':m.version==='0.12'?"))
+          PY
+      - name: Commit the published binary and manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/instrument
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish verified Marine Instruments V0.13"
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - uses: actions/deploy-pages@v4
