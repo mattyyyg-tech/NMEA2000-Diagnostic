@@ -1,0 +1,76 @@
+name: Publish verified V0.12 Wi-Fi gateway
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/promote-v012.yml']
+permissions:
+  contents: write
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Check exact successful build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/${{ github.repository }}/actions/runs/47243118194 --jq '{head_sha,conclusion}' > run.json
+          python - <<'PY'
+          import json
+          r=json.load(open('run.json'))
+          assert r['head_sha']=='0265bbfaf93e6c5e03507d4654f40079bedfe8c4' and r['conclusion']=='success'
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: gateway-instruments-v012
+          run-id: 47243118194
+          github-token: ${{ github.token }}
+          path: out
+      - name: Validate and stage versioned binary
+        run: |
+          cd out
+          sha256sum -c SHA256SUMS.txt
+          cd ..
+          python - <<'PY'
+          import hashlib,json,shutil
+          from pathlib import Path
+          p=Path('out/instrument-full.bin'); b=p.read_bytes()
+          sha=hashlib.sha256(b).hexdigest()
+          assert sha=='bc741ebde44c32bb97ece5e8ff4242d00d670f50e9b8ecc9136f7a2e54f323b1'
+          assert b[0]==0xe9 and b[0x8000:0x8002]==bytes.fromhex('aa50') and b[0x100000]==0xe9
+          m=json.loads(Path('out/manifest.json').read_text()); assert m['version']=='0.12'
+          dest=Path('web/instrument'); name='instrument-v0.12-'+sha[:12]+'.bin'
+          shutil.copyfile(p,dest/name)
+          m['name']='Marine Instruments Wi-Fi Gateway (experimental)'
+          m['builds'][0]['parts'][0]['path']=name
+          (dest/'manifest.json').write_text(json.dumps(m,indent=2)+'\n')
+          (dest/'SHA256SUMS.txt').write_text(sha+'  '+name+'\n')
+          for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md','upstream-commit.txt'):
+              shutil.copyfile(Path('out')/n,dest/n)
+          (dest/'release.json').write_text(json.dumps(dict(version='0.12',source_run=47243118194,source_commit='0265bbfaf93e6c5e03507d4654f40079bedfe8c4',sha256=sha,hardware_tested=False),indent=2))
+          PY
+      - name: Commit the published binary and manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/instrument
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish verified Marine Instruments V0.12 Wi-Fi gateway"
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - uses: actions/deploy-pages@v4
