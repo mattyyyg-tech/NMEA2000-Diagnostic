@@ -1,0 +1,87 @@
+name: Publish verified V0.15
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/promote-v015.yml']
+permissions:
+  contents: write
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Check exact successful build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/${{ github.repository }}/actions/runs/47297168687 --jq '{head_sha,status}' > run.json
+          gh api repos/${{ github.repository }}/actions/runs/47297168687/jobs > jobs.json
+          python - <<'PY'
+          import json
+          r=json.load(open('run.json'))
+          assert r['head_sha']=='9f5653f34bac19aa6688c5579aac5a71f92369bd' and r['status']=='completed', r
+          jobs=json.load(open('jobs.json'))['jobs']
+          assert any(j['id']==144919449600 and j['name']=='build' and j['conclusion']=='success' for j in jobs), jobs
+          print('Exact compilation job succeeded; prior publication failure does not invalidate the binary.')
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: marine-instruments-v015-ais
+          run-id: 47297168687
+          github-token: ${{ github.token }}
+          path: out
+      - name: Validate and stage versioned binary
+        run: |
+          cd out
+          sha256sum -c SHA256SUMS.txt
+          cd ..
+          python - <<'PY'
+          import hashlib,json,shutil
+          from pathlib import Path
+          p=Path('out/instrument-full.bin'); b=p.read_bytes()
+          sha=hashlib.sha256(b).hexdigest()
+          assert sha=='733073c15ab01d77d95fdcbb4dfbdec015dc526c8ed8629a26f7bbbc88e1f75b'
+          assert b[0]==0xe9 and b[0x8000:0x8002]==bytes.fromhex('aa50') and b[0x100000]==0xe9
+          m=json.loads(Path('out/manifest.json').read_text()); assert m['version']=='0.15'
+          dest=Path('web/instrument'); name='instrument-v0.15-'+sha[:12]+'.bin'
+          old=json.loads((dest/'manifest.json').read_text())
+          assert old['version'] in ('0.14','0.15')
+          if old['version']=='0.14':
+              (dest/'manifest-v014.json').write_text(json.dumps(old,indent=2)+'\n')
+          shutil.copyfile(p,dest/name)
+          m['name']='Marine Instruments V0.15 (experimental)'
+          m['builds'][0]['parts'][0]['path']=name
+          (dest/'manifest.json').write_text(json.dumps(m,indent=2)+'\n')
+          (dest/'SHA256SUMS.txt').write_text(sha+'  '+name+'\n')
+          for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md','upstream-commit.txt'):
+              shutil.copyfile(Path('out')/n,dest/n)
+          (dest/'release.json').write_text(json.dumps(dict(version='0.15',source_run=47297168687,source_commit='9f5653f34bac19aa6688c5579aac5a71f92369bd',sha256=sha,hardware_tested=False),indent=2))
+          h=dest/'index.html'; html=h.read_text()
+          if "m.version==='0.15'" not in html:
+              h.write_text(html.replace("m.version==='0.14'?", "m.version==='0.15'?'AIS visible vessel list, vessel details and CPA/TCPA. Experimental; physical testing outstanding.':m.version==='0.14'?"))
+          PY
+      - name: Commit the published binary and manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/instrument
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish verified Marine Instruments V0.15"
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - uses: actions/deploy-pages@v4
