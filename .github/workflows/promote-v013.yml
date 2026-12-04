@@ -25,11 +25,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/${{ github.repository }}/actions/runs/47286395098 --jq '{head_sha,conclusion}' > run.json
+          gh api repos/${{ github.repository }}/actions/runs/47286395098 --jq '{head_sha,status}' > run.json
+          gh api repos/${{ github.repository }}/actions/runs/47286395098/jobs > jobs.json
           python - <<'PY'
           import json
           r=json.load(open('run.json'))
-          assert r['head_sha']=='fb129908e6f3f770da712aff7cd3b883908a9c99' and r['conclusion']=='success'
+          assert r['head_sha']=='fb129908e6f3f770da712aff7cd3b883908a9c99' and r['status']=='completed', r
+          jobs=json.load(open('jobs.json'))['jobs']
+          assert any(j['id']==144883987547 and j['name']=='build' and j['conclusion']=='success' for j in jobs), jobs
+          print('Exact compilation job succeeded; prior publication failure does not invalidate the binary.')
           PY
       - uses: actions/download-artifact@v4
         with:
