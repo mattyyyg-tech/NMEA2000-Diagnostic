@@ -1,13 +1,13 @@
 {
-  "name": "Marine Instruments Wi-Fi Gateway (experimental)",
-  "version": "0.12",
+  "name": "Marine Instruments V0.13 (experimental)",
+  "version": "0.13",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "instrument-v0.12-bc741ebde44c.bin",
+          "path": "instrument-v0.13-4e13826a150d.bin",
           "offset": 0
         }
       ]
