@@ -35,6 +35,7 @@ void buildMainCompass(lv_obj_t* p){
  compassHeelValue=cLabel(p,"--",&inter_48,240,318,CF);
  compassHeelDir=cLabel(p,"IMU LOST",&inter_16,240,352,CR);
 }
+void cWind(lv_obj_t* o,const char* b,bool left){lv_label_set_text(o,b);lv_obj_set_style_text_font(o,&inter_48,0);lv_obj_update_layout(o);if(lv_obj_get_width(o)>96||lv_obj_get_height(o)>40)lv_obj_set_style_text_font(o,&inter_24,0);lv_obj_update_layout(o);lv_obj_align(o,left?LV_ALIGN_TOP_LEFT:LV_ALIGN_TOP_RIGHT,left?7:-7,35-lv_obj_get_height(o)/2);}
 void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,float tws,float twa,bool att){
  bool magnetic=isfinite(mag);float h=mag;
  // If the network supplies a real true heading but no magnetic variation, show TRUE explicitly.
@@ -62,8 +63,8 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
  static const char* names[]={"N","30","60","E","120","150","S","210","240","W","300","330"};
  char b[32];
  for(int i=0;i<12;i++){auto o=compassNums[i];float a=i*30-(haveHeading?h:0);if(haveHeading)snprintf(b,sizeof b,"%s",names[i]);else snprintf(b,sizeof b,"%d",i*30);lv_obj_set_style_text_font(o,haveHeading&&i%3==0?&inter_48:&inter_24,0);lv_obj_set_style_bg_color(o,lv_color_hex(tint(CB)),0);cText(o,b,cp(a,164),haveHeading?(i==0?CR:CF):CM);hide(o,distanceMode&&i%3);}
- if(isfinite(aws))snprintf(b,sizeof b,"%.1f",aws*KNOTS);else strcpy(b,"--");lv_label_set_text(compassAws,b);lv_obj_align(compassAws,LV_ALIGN_TOP_LEFT,7,15);
- if(isfinite(tws))snprintf(b,sizeof b,"%.1f",tws*KNOTS);else strcpy(b,"--");lv_label_set_text(compassTws,b);lv_obj_align(compassTws,LV_ALIGN_TOP_RIGHT,-7,15);
+ if(isfinite(aws))snprintf(b,sizeof b,"%.1f",aws*KNOTS);else strcpy(b,"--");cWind(compassAws,b,true);
+ if(isfinite(tws))snprintf(b,sizeof b,"%.1f",tws*KNOTS);else strcpy(b,"--");cWind(compassTws,b,false);
  if(haveHeading)snprintf(b,sizeof b,"%03d°",int(lroundf(wrap(h)))%360);else strcpy(b,"--");cText(compassHeading,b,{240,217},CF);
  cText(compassRef,haveHeading?(magnetic?"MAGNETIC":"TRUE"):"HEADING LOST / RELATIVE SCALE",{240,270},haveHeading?CM:CR);
  if(haveHeel)snprintf(b,sizeof b,"%.1f°",fabsf(displayHeel));else strcpy(b,"--");cText(compassHeelValue,b,{240,318},CF);
