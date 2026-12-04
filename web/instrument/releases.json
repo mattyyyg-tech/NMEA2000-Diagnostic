@@ -1,6 +1,15 @@
 {
-  "latest": "0.17",
+  "latest": "0.18",
   "releases": [
+    {
+      "version": "0.18",
+      "description": "Uninterrupted compass rose, adaptive transparent wind digits and removal of the attitude page.",
+      "manifest": "manifest-v018.json",
+      "binary": "instrument-v0.18-dde640e7e515.bin",
+      "sha256": "dde640e7e51567268cc742b32f7c00757a7308b9e0e01e8b33e2e42ec07f9f40",
+      "size": 2843792,
+      "checksum": "SHA256-v018.txt"
+    },
     {
       "version": "0.17",
       "description": "Stable stationary true wind, larger wind numbers, maximum-size wind roses and restored wind arrows.",
@@ -36,15 +45,6 @@
       "sha256": "3b73b7f17e084632d7109594386e02f718c05c118829f3431db0292c5c0e7506",
       "size": 2678912,
       "checksum": "SHA256-v014.txt"
-    },
-    {
-      "version": "0.13",
-      "description": "Compass, weather, guided calibration and Wi-Fi gateway.",
-      "manifest": "manifest-v013.json",
-      "binary": "instrument-v0.13-4e13826a150d.bin",
-      "sha256": "4e13826a150d49a9e1e16399285352d2040493cd1560b648de359e67f5c700ca",
-      "size": 2674672,
-      "checksum": "SHA256-v013.txt"
     }
   ]
 }
