@@ -1,0 +1,50 @@
+{
+  "latest": "0.17",
+  "releases": [
+    {
+      "version": "0.17",
+      "description": "Stable stationary true wind, larger wind numbers, maximum-size wind roses and restored wind arrows.",
+      "manifest": "manifest-v017.json",
+      "binary": "instrument-v0.17-4526ae8cc0fc.bin",
+      "sha256": "4526ae8cc0fc7eb122c8363077975d2243e022866f8aa26f64cf01e8509dd348",
+      "size": 2704032,
+      "checksum": "SHA256-v017.txt"
+    },
+    {
+      "version": "0.16",
+      "description": "Automatic north-up / heading-up compass and active waypoint marker.",
+      "manifest": "manifest-v016.json",
+      "binary": "instrument-v0.16-cc338fb2335f.bin",
+      "sha256": "cc338fb2335f893710930892845e8c5e8d9ed91a0ae3d873e425544e76e3ecd1",
+      "size": 2703056,
+      "checksum": "SHA256-v016.txt"
+    },
+    {
+      "version": "0.15",
+      "description": "AIS vessel list, live details and CPA/TCPA.",
+      "manifest": "manifest-v015.json",
+      "binary": "instrument-v0.15-733073c15ab0.bin",
+      "sha256": "733073c15ab01d77d95fdcbb4dfbdec015dc526c8ed8629a26f7bbbc88e1f75b",
+      "size": 2701360,
+      "checksum": "SHA256-v015.txt"
+    },
+    {
+      "version": "0.14",
+      "description": "Original compass layout and independent apparent wind decoding.",
+      "manifest": "manifest-v014.json",
+      "binary": "instrument-v0.14-3b73b7f17e08.bin",
+      "sha256": "3b73b7f17e084632d7109594386e02f718c05c118829f3431db0292c5c0e7506",
+      "size": 2678912,
+      "checksum": "SHA256-v014.txt"
+    },
+    {
+      "version": "0.13",
+      "description": "Compass, weather, guided calibration and Wi-Fi gateway.",
+      "manifest": "manifest-v013.json",
+      "binary": "instrument-v0.13-4e13826a150d.bin",
+      "sha256": "4e13826a150d49a9e1e16399285352d2040493cd1560b648de359e67f5c700ca",
+      "size": 2674672,
+      "checksum": "SHA256-v013.txt"
+    }
+  ]
+}
