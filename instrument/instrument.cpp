@@ -38,7 +38,7 @@ struct Nav { Sample wind,gps,heading,variation,position,depth,lastGoodDepth,wate
 Nav live;
 uint32_t lastEngineRun=0;bool engineRunSeen=false;
 portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
-constexpr int PAGE_COUNT=11;
+constexpr int PAGE_COUNT=10;
 lv_obj_t* pages[PAGE_COUNT]={};
 struct Dial {lv_obj_t* needle=nullptr;lv_obj_t* speed=nullptr;lv_obj_t* note=nullptr;};
 Dial dial[2]; lv_obj_t* aisMode=nullptr;
@@ -107,7 +107,7 @@ void mountChange(lv_event_t* e){mountYaw=lv_dropdown_get_selected(lv_event_get_t
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY SETTINGS · V0.17",&inter_24,240,24);
+ text(controls,"DISPLAY SETTINGS · V0.18",&inter_24,240,24);
  text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
  char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);
@@ -476,7 +476,7 @@ void gesture(lv_event_t* e){
  auto in=lv_indev_get_act();if(!in)return;
  auto dir=lv_indev_get_gesture_dir(in);if(lv_scr_act()==pages[3]&&dir==LV_DIR_TOP){lv_indev_wait_release(in);aisOpenList(nullptr);return;}if(lv_scr_act()==pages[6]&&dir==LV_DIR_TOP){lv_indev_wait_release(in);openCal(nullptr);return;}if(calPage&&lv_scr_act()==calPage)return;if(dir==LV_DIR_BOTTOM&&controls){lv_indev_wait_release(in);lv_obj_clear_flag(controls,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(controls);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[4]){lv_indev_wait_release(in);openDepth(nullptr);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[5]){lv_indev_wait_release(in);openWardrobe(nullptr);return;}if(dir!=LV_DIR_LEFT&&dir!=LV_DIR_RIGHT)return;
  int i=0;while(i<PAGE_COUNT-1&&pages[i]!=lv_scr_act())i++;
- const int order[]={6,0,1,4,3,2,7,8,5,9,10};int pos=0;while(pos<PAGE_COUNT-1&&order[pos]!=i)pos++;int n=order[(pos+(dir==LV_DIR_LEFT?1:PAGE_COUNT-1))%PAGE_COUNT];
+ const int order[]={6,0,1,4,3,2,7,5,8,9};int pos=0;while(pos<PAGE_COUNT-1&&order[pos]!=i)pos++;int n=order[(pos+(dir==LV_DIR_LEFT?1:PAGE_COUNT-1))%PAGE_COUNT];
  lv_indev_wait_release(in);lv_obj_invalidate(pages[n]);lv_scr_load_anim(pages[n],dir==LV_DIR_LEFT?LV_SCR_LOAD_ANIM_MOVE_LEFT:LV_SCR_LOAD_ANIM_MOVE_RIGHT,240,0,false);
 }
 void bubble(lv_obj_t* p){for(uint32_t i=0;i<lv_obj_get_child_cnt(p);i++){auto c=lv_obj_get_child(p,i);lv_obj_add_flag(c,LV_OBJ_FLAG_GESTURE_BUBBLE);bubble(c);}}

@@ -9,8 +9,8 @@ lv_obj_t *calPage=nullptr,*calButton=nullptr,*calStatus=nullptr,*calProgress=nul
 lv_obj_t *headingLabel=nullptr,*heelLabel=nullptr,*awsLabel=nullptr,*twsLabel=nullptr,*headingNote=nullptr;
 lv_obj_t *roseLabels[2][12]={},*roseTicks[2][72]={},*marks[2][3]={},*redDots[8][13]={};
 lv_obj_t *calHeading=nullptr,*weatherP=nullptr,*weatherT=nullptr,*weatherH=nullptr,*weatherD=nullptr,*weatherChart=nullptr;
-lv_chart_series_t *pressureSeries=nullptr;lv_obj_t *attHeel=nullptr,*attPitch=nullptr,*attRot=nullptr,*diagLabel=nullptr;
-lv_color_t *horizonPixels=nullptr;lv_obj_t* horizonCanvas=nullptr;lv_obj_t* diagRows[7]={};lv_obj_t* windDiag=nullptr;lv_obj_t *heelBall=nullptr,*heelMarks[19]={};lv_obj_t* heelTrack=nullptr;lv_point_t heelTrackPts[91];lv_obj_t* roseLine[2][72]={};lv_point_t rosePts[2][72][2];lv_obj_t* compassArrow[2]={};lv_point_t compassArrowPts[2][4];
+lv_chart_series_t *pressureSeries=nullptr;lv_obj_t *diagLabel=nullptr;
+lv_obj_t* diagRows[7]={};lv_obj_t* windDiag=nullptr;lv_obj_t *heelBall=nullptr,*heelMarks[19]={};lv_obj_t* heelTrack=nullptr;lv_point_t heelTrackPts[91];lv_obj_t* roseLine[2][72]={};lv_point_t rosePts[2][72][2];lv_obj_t* compassArrow[2]={};lv_point_t compassArrowPts[2][4];
 uint32_t pressureLog=0;float displayAwa=NAN,displayTwa=NAN,displayHeel=NAN;uint32_t lastSmooth=0;
 float magneticHeading(const Nav& n,uint32_t now);
 struct Axis3{float x,y,z;};
@@ -86,11 +86,7 @@ void buildExtras(){
  p=pages[7];text(p,"BAROMETRIC PRESSURE",&inter_24,240,38);weatherP=text(p,"--",&inter_72,240,105);text(p,"hPa",&inter_24,240,155);
  weatherChart=lv_chart_create(p);lv_obj_set_size(weatherChart,430,160);lv_obj_set_pos(weatherChart,25,180);lv_chart_set_type(weatherChart,LV_CHART_TYPE_LINE);lv_chart_set_point_count(weatherChart,1440);lv_chart_set_range(weatherChart,LV_CHART_AXIS_PRIMARY_Y,9800,10400);lv_chart_set_update_mode(weatherChart,LV_CHART_UPDATE_MODE_SHIFT);pressureSeries=lv_chart_add_series(weatherChart,lv_color_hex(0xffdf00),LV_CHART_AXIS_PRIMARY_Y);lv_chart_set_all_value(weatherChart,pressureSeries,LV_CHART_POINT_NONE);lv_obj_set_style_bg_color(weatherChart,lv_color_black(),0);lv_obj_set_style_line_width(weatherChart,2,LV_PART_ITEMS);
  text(p,"24h RAM graph · SD CSV if mounted",&inter_16,240,354);weatherT=text(p,"--",&inter_24,80,415);weatherH=text(p,"--",&inter_24,240,415);weatherD=text(p,"--",&inter_24,400,415);text(p,"AIR TEMP",&inter_16,80,383);text(p,"HUMIDITY",&inter_16,240,383);text(p,"DEW POINT",&inter_16,400,383);
- p=pages[8];text(p,"VESSEL ATTITUDE",&inter_24,240,30);
- horizonPixels=(lv_color_t*)heap_caps_malloc(300*300*sizeof(lv_color_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
- if(horizonPixels){horizonCanvas=lv_canvas_create(p);lv_canvas_set_buffer(horizonCanvas,horizonPixels,300,300,LV_IMG_CF_TRUE_COLOR);lv_obj_set_pos(horizonCanvas,90,66);lv_obj_clear_flag(horizonCanvas,LV_OBJ_FLAG_CLICKABLE);}
- text(p,"HEEL",&inter_16,80,391);attHeel=text(p,"--",&inter_24,80,426);text(p,"PITCH",&inter_16,240,391);attPitch=text(p,"--",&inter_24,240,426);text(p,"TURN °/s",&inter_16,400,391);attRot=text(p,"--",&inter_24,400,426);
- p=pages[9];text(p,"SENSOR DIAGNOSTICS",&inter_24,240,35);
+ p=pages[8];text(p,"SENSOR DIAGNOSTICS",&inter_24,240,35);
  const char* names[]={"BNO086 HEADING","BME280 ENVIRONMENT","NMEA WIND · 130306","GPS · 129026","DEPTH · 128267","WAYPOINT · 129284","IMU QUALITY"};
  for(int i=0;i<7;i++){int y=88+i*51;auto l=text(p,names[i],&inter_16,240,y);lv_obj_align(l,LV_ALIGN_TOP_LEFT,20,y-10);diagRows[i]=text(p,"--",&inter_24,240,y);lv_obj_align(diagRows[i],LV_ALIGN_TOP_RIGHT,-20,y-13);}
  windDiag=text(p,"WIND RX: --",&inter_16,240,428,0xaebbc7);text(p,"READ-ONLY - NO STEERING OUTPUT",&inter_16,240,462,0xaebbc7);
@@ -107,11 +103,6 @@ void updateExtras(uint32_t now,const Nav& n,float mag,float aws,float awa,float 
  }else if(p==pages[7]){
  bool e=envSeen&&now-envStamp<5000;labelValue(weatherP,105,"%.1f",e?pressure:NAN);char b[24];snprintf(b,sizeof b,e?"%.1f C":"--",temp);lv_label_set_text(weatherT,b);snprintf(b,sizeof b,e?"%.0f %%":"--",humidity);lv_label_set_text(weatherH,b);float g=humidity>0?logf(humidity/100)+17.62f*temp/(243.12f+temp):NAN;snprintf(b,sizeof b,e&&isfinite(g)?"%.1f C":"--",243.12f*g/(17.62f-g));lv_label_set_text(weatherD,b);lv_obj_update_layout(weatherT);lv_obj_update_layout(weatherH);lv_obj_update_layout(weatherD);lv_obj_align(weatherT,LV_ALIGN_TOP_LEFT,80-lv_obj_get_width(weatherT)/2,402);lv_obj_align(weatherH,LV_ALIGN_TOP_LEFT,240-lv_obj_get_width(weatherH)/2,402);lv_obj_align(weatherD,LV_ALIGN_TOP_LEFT,400-lv_obj_get_width(weatherD)/2,402);
  }else if(p==pages[8]){
- if(horizonCanvas){float r=(att?heel:0)*RAD,ss=sinf(r),cc=cosf(r),offset=att?fmaxf(-130,fminf(130,pitch*3)):0;lv_color_t black=lv_color_black(),sky=lv_color_hex(tint(0x2472b2)),sea=lv_color_hex(tint(0x764a26)),grid=lv_color_hex(tint(0xffffff)),lost=lv_color_hex(tint(0x493b29));
- for(int y=0;y<300;y++)for(int x=0;x<300;x++){float dx=x-150,dy=y-150,rr=dx*dx+dy*dy;lv_color_t c=black;if(rr<149*149){float q=dy*cc+dx*ss-offset;c=!att?lost:q<0?sky:sea;if(att&&(fabsf(q)<1.5f||(fabsf(dx*cc-dy*ss)<35&&fabsf(remainderf(q,30))<.9f)))c=grid;if(rr>146*146)c=grid;if(att&&fabsf(dy)<2&&((fabsf(dx)>12&&fabsf(dx)<55)))c=grid;}horizonPixels[y*300+x]=c;}lv_obj_invalidate(horizonCanvas);}
- char b[24];snprintf(b,sizeof b,att?"%+.1f°":"--",heel);lv_label_set_text(attHeel,b);snprintf(b,sizeof b,att?"%+.1f°":"--",pitch);lv_label_set_text(attPitch,b);snprintf(b,sizeof b,gyroSeen&&now-gyroStamp<350?"%+.1f":"--",rot);lv_label_set_text(attRot,b);
- lv_obj_align(attHeel,LV_ALIGN_TOP_LEFT,35,412);lv_obj_align(attPitch,LV_ALIGN_TOP_LEFT,195,412);lv_obj_align(attRot,LV_ALIGN_TOP_LEFT,355,412);
- }else if(p==pages[9]){
  bool valid[]={local,envSeen&&now-envStamp<5000,isfinite(aws)&&isfinite(awa),isfinite(sog),fresh(n.depth,now),fresh(n.waypoint,now)};
  for(int i=0;i<6;i++){lv_label_set_text(diagRows[i],valid[i]?"VALID":"LOST");lv_obj_set_style_text_color(diagRows[i],lv_color_hex(tint(valid[i]?0x55e47d:0xff4a52)),0);lv_obj_align(diagRows[i],LV_ALIGN_TOP_RIGHT,-20,75+i*51);}
  char wd[80];snprintf(wd,sizeof wd,"130306: %lu / APP: %lu / REF: %u",(unsigned long)n.windPackets,(unsigned long)n.apparentPackets,unsigned(n.windReference));lv_label_set_text(windDiag,wd);center(windDiag,428);if(isfinite(aws)!=isfinite(awa)){lv_label_set_text(diagRows[2],isfinite(aws)?"SPEED ONLY":"ANGLE ONLY");lv_obj_set_style_text_color(diagRows[2],lv_color_hex(tint(0xffbb45)),0);lv_obj_align(diagRows[2],LV_ALIGN_TOP_RIGHT,-20,177);}lv_label_set_text_fmt(diagRows[6],local?"%u / 3":"--",imuQuality);lv_obj_align(diagRows[6],LV_ALIGN_TOP_RIGHT,-20,381);

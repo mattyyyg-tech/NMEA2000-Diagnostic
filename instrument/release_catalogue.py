@@ -17,6 +17,7 @@ descriptions={
  '0.15':'AIS vessel list, live details and CPA/TCPA.',
  '0.16':'Automatic north-up / heading-up compass and active waypoint marker.',
  '0.17':'Stable stationary true wind, larger wind numbers, maximum-size wind roses and restored wind arrows.',
+ '0.18':'Uninterrupted compass rose, adaptive transparent wind digits and removal of the attitude page.',
 }
 # For future releases, preserve verified hashes from existing catalogue.
 index=dest/'releases.json'

@@ -99,3 +99,9 @@ shutil.copy2(Path(__file__).with_name("WaypointRose.h"),src/"WaypointRose.h")
 
 for name in ("StationaryWind.h","WindArrow.h"):
     shutil.copy2(Path(__file__).with_name(name),src/name)
+
+shutil.copy2(Path(__file__).with_name("CompassCorner.h"),src/"CompassCorner.h")
+p=root/"include"/"lv_conf.h"
+s=p.read_text()
+s=replace(s,"#define LV_FONT_MONTSERRAT_48 0","#define LV_FONT_MONTSERRAT_48 0\n#define LV_FONT_MONTSERRAT_28 1\n#define LV_FONT_MONTSERRAT_32 1\n#define LV_FONT_MONTSERRAT_36 1")
+p.write_text(s)
