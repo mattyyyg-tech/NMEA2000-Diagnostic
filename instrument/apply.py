@@ -94,3 +94,5 @@ block=replace(block,'ais_n2k_update_name(userID, name);','ais_n2k_update_name(us
 s=s[:start]+block+s[end:]
 s=replace(s,'if (callsign[0]) ais_n2k_update_name(userID, callsign);','marine_ais_static(userID,2,0,callsign,nullptr,vesselType,N2kIsNA(length)?NAN:length,N2kIsNA(beam)?NAN:beam,NAN,N2kIsNA(posRefBow)?NAN:posRefBow,N2kIsNA(posRefStbd)?NAN:posRefStbd,65535,NAN);')
 p.write_text(s,encoding='utf-8')
+
+shutil.copy2(Path(__file__).with_name("WaypointRose.h"),src/"WaypointRose.h")

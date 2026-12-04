@@ -3,7 +3,7 @@
 // Canvas geometry is independent of LVGL line widget layout and point clipping.
 struct CP {float x,y;};
 lv_color_t* compassPixels=nullptr;lv_obj_t* compassCanvas=nullptr;
-lv_obj_t *compassNums[12]={},*compassHeelNums[7]={},*compassHeelDir=nullptr,*compassHeading=nullptr,*compassRef=nullptr,*compassHeelValue=nullptr,*compassAws=nullptr,*compassTws=nullptr;
+lv_obj_t *compassNums[12]={},*compassHeelNums[7]={},*compassHeelDir=nullptr,*compassHeading=nullptr,*compassRef=nullptr,*compassHeelValue=nullptr,*compassAws=nullptr,*compassTws=nullptr,*compassWp=nullptr,*compassRelativeWind=nullptr;
 constexpr uint32_t CB=0x080a0c,CF=0xffffff,CL=0x53616e,CM=0xaab8c5,CR=0xff4a52,CG=0x55e47d,CA=0x42b4ff,CY=0xffdf27;
 CP cp(float a,float r){return {240+r*sinf(a*RAD),208-r*cosf(a*RAD)};}
 CP hp(float a){return {240+a*3.82f,443-.017f*a*a};}
@@ -30,30 +30,36 @@ void buildMainCompass(lv_obj_t* p){
  compassAws=cLabel(p,"--",&inter_48,50,38,CA);compassTws=cLabel(p,"--",&inter_48,430,38,CG);
  l=cLabel(p,"kn",&inter_16,14,61,CA);lv_obj_align(l,LV_ALIGN_TOP_LEFT,7,51);l=cLabel(p,"kn",&inter_16,466,61,CG);lv_obj_align(l,LV_ALIGN_TOP_RIGHT,-7,51);
  compassHeading=cLabel(p,"--",&inter_96,240,217,CF);
- compassRef=cLabel(p,"HEADING LOST",&inter_16,240,270,CR);
+ compassRef=cLabel(p,"NORTH UP",&inter_16,240,270,CM);
+ compassWp=cLabel(p,"",&inter_16,240,110,CY);
+ compassRelativeWind=cLabel(p,"",&inter_16,240,137,CM);
  cLabel(p,"HEEL",&inter_16,240,292,CM);
  compassHeelValue=cLabel(p,"--",&inter_48,240,318,CF);
  compassHeelDir=cLabel(p,"IMU LOST",&inter_16,240,352,CR);
 }
 void cWind(lv_obj_t* o,const char* b,bool left){lv_label_set_text(o,b);lv_obj_set_style_text_font(o,&inter_48,0);lv_obj_update_layout(o);if(lv_obj_get_width(o)>96||lv_obj_get_height(o)>40)lv_obj_set_style_text_font(o,&inter_24,0);lv_obj_update_layout(o);lv_obj_align(o,left?LV_ALIGN_TOP_LEFT:LV_ALIGN_TOP_RIGHT,left?7:-7,35-lv_obj_get_height(o)/2);}
 void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,float tws,float twa,bool att){
- bool magnetic=isfinite(mag);float h=mag;
- // If the network supplies a real true heading but no magnetic variation, show TRUE explicitly.
- // Never substitute GPS COG or last-known heading for a current compass heading.
- if(!magnetic&&fresh(n.heading,now)&&n.heading.b==0&&isfinite(n.heading.a))h=n.heading.a;
- bool haveHeading=isfinite(h),haveHeel=att&&isfinite(displayHeel);
- float bearing=fresh(n.waypoint,now)?n.waypoint.a:NAN;
- if(isfinite(bearing)&&haveHeading){float v=variation(n,now);if(magnetic&&n.waypoint.b==0)bearing=isfinite(v)?wrap(bearing-v):NAN;else if(!magnetic&&n.waypoint.b==1)bearing=isfinite(v)?wrap(bearing+v):NAN;}
+ float v=variation(n,now),trueH=NAN;
+ if(fresh(n.heading,now)&&n.heading.b==0&&isfinite(n.heading.a))trueH=n.heading.a;
+ float bt=NAN,bm=NAN;bool wp=fresh(n.waypoint,now);
+ if(wp){
+  if(n.waypoint.b==0)bt=n.waypoint.a;else if(n.waypoint.b==1)bm=n.waypoint.a;
+  if(!isfinite(bt)&&isfinite(bm)&&isfinite(v))bt=convertBearing(bm,1,0,v);
+  if(!isfinite(bt)&&fresh(n.position,now))bt=geoBearing(n.position.a,n.position.b,n.waypointLat,n.waypointLon);
+ }
+ auto mode=chooseRose(mag,trueH,bt,bm,v);
+ bool haveHeading=mode.headingUp,magnetic=mode.ref==1,haveHeel=att&&isfinite(displayHeel);
+ float h=mode.rotation,bearing=waypointAngle(mode,bt,bm,v);
  if(compassPixels){
   lv_color_t bg=lv_color_hex(tint(CB)),fg=lv_color_hex(tint(CF)),mut=lv_color_hex(tint(CL)),red=lv_color_hex(tint(CR)),green=lv_color_hex(tint(CG)),blue=lv_color_hex(tint(CA)),yellow=lv_color_hex(tint(CY));
   for(int i=0;i<480*480;i++)compassPixels[i]=bg;
-  if(isfinite(awa))for(int r=131;r<=181;r+=8)for(int j=0;j<=14;j++)cDisk(cp(awa-noGo+2.f*noGo*j/14,r),1.9f,red);
+  if(haveHeading&&isfinite(awa))for(int r=131;r<=181;r+=8)for(int j=0;j<=14;j++)cDisk(cp(awa-noGo+2.f*noGo*j/14,r),1.9f,red);
   cRing({240,208},203,2,mut);
-  for(int i=0;i<72;i++){float a=i*5-(haveHeading?h:0);cLine(cp(a,i%6==0?185:i%2==0?191:196),cp(a,202),i%6==0?3:1.5f,haveHeading?fg:mut);}
-  cTriangle({240,1},{229,19},{251,19},fg);
-  if(isfinite(awa))cArrow(awa,210,false,blue,bg);
-  if(isfinite(twa))cArrow(twa,225,true,green,bg);
-  if(haveHeading&&isfinite(bearing)){auto q=cp(bearing-h,194);cDisk(q,11,bg);cDisk(q,9,yellow);}
+  for(int i=0;i<72;i++){float a=i*5-(haveHeading?h:0);cLine(cp(a,i%6==0?185:i%2==0?191:196),cp(a,202),i%6==0?3:1.5f,fg);}
+  if(haveHeading)cTriangle({240,1},{229,19},{251,19},fg);
+  if(haveHeading&&isfinite(awa))cArrow(awa,210,false,blue,bg);
+  if(haveHeading&&isfinite(twa))cArrow(twa,225,true,green,bg);
+  if(isfinite(bearing)){auto q=cp(bearing,194);cDisk(q,11,bg);cDisk(q,9,yellow);}
   for(int i=-45;i<45;i++)cLine(hp(i),hp(i+1),14,mut);
   for(int i=-45;i<45;i++)cLine(hp(i),hp(i+1),9,lv_color_hex(tint(0x17232c)));
   for(int a=-45;a<=45;a+=5){CP q=hp(a);cLine({q.x,q.y+9},{q.x,q.y+(a%15==0?19.f:14.f)},2,a<0?red:a>0?green:fg);}
@@ -62,11 +68,13 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
  }
  static const char* names[]={"N","30","60","E","120","150","S","210","240","W","300","330"};
  char b[32];
- for(int i=0;i<12;i++){auto o=compassNums[i];float a=i*30-(haveHeading?h:0);if(haveHeading)snprintf(b,sizeof b,"%s",names[i]);else snprintf(b,sizeof b,"%d",i*30);lv_obj_set_style_text_font(o,haveHeading&&i%3==0?&inter_48:&inter_24,0);lv_obj_set_style_bg_color(o,lv_color_hex(tint(CB)),0);cText(o,b,cp(a,164),haveHeading?(i==0?CR:CF):CM);hide(o,distanceMode&&i%3);}
+ for(int i=0;i<12;i++){auto o=compassNums[i];float a=i*30-(haveHeading?h:0);snprintf(b,sizeof b,"%s",names[i]);lv_obj_set_style_text_font(o,i%3==0?&inter_48:&inter_24,0);lv_obj_set_style_bg_color(o,lv_color_hex(tint(CB)),0);cText(o,b,cp(a,164),i==0?CR:CF);hide(o,distanceMode&&i%3);}
  if(isfinite(aws))snprintf(b,sizeof b,"%.1f",aws*KNOTS);else strcpy(b,"--");cWind(compassAws,b,true);lv_obj_set_style_text_color(compassAws,lv_color_hex(tint(isfinite(aws)?CA:CM)),0);
  if(isfinite(tws))snprintf(b,sizeof b,"%.1f",tws*KNOTS);else strcpy(b,"--");cWind(compassTws,b,false);lv_obj_set_style_text_color(compassTws,lv_color_hex(tint(isfinite(tws)?CG:CM)),0);
  if(haveHeading)snprintf(b,sizeof b,"%03d°",int(lroundf(wrap(h)))%360);else strcpy(b,"--");cText(compassHeading,b,{240,217},CF);
- cText(compassRef,haveHeading?(magnetic?"MAGNETIC":"TRUE"):"HEADING LOST / RELATIVE SCALE",{240,270},haveHeading?CM:CR);
+ cText(compassRef,haveHeading?(magnetic?"MAGNETIC":"TRUE"):(magnetic?"NORTH UP - MAGNETIC":"NORTH UP - TRUE"),{240,270},CM);
+ if(wp&&isfinite(bearing))snprintf(b,sizeof b,"WP %03d° %c",int(lroundf(roseWrap(bearing+h)))%360,magnetic?'M':'T');else strcpy(b,wp?"WP: REFERENCE UNAVAILABLE":"");cText(compassWp,b,{240,110},CY);hide(compassWp,!wp);
+ if(!haveHeading){char ab[12],tb[12];if(isfinite(awa))snprintf(ab,sizeof ab,"%03d",int(lroundf(roseWrap(awa)))%360);else strcpy(ab,"--");if(isfinite(twa))snprintf(tb,sizeof tb,"%03d",int(lroundf(roseWrap(twa)))%360);else strcpy(tb,"--");snprintf(b,sizeof b,"AWA %s / TWA %s REL",ab,tb);cText(compassRelativeWind,b,{240,137},CM);}hide(compassRelativeWind,haveHeading);
  if(haveHeel)snprintf(b,sizeof b,"%.1f°",fabsf(displayHeel));else strcpy(b,"--");cText(compassHeelValue,b,{240,318},CF);
  cText(compassHeelDir,haveHeel?(displayHeel<-.1f?"PORT":displayHeel>.1f?"STARBOARD":"LEVEL"):"IMU LOST",{240,352},haveHeel?CM:CR);
 }
