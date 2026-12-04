@@ -27,6 +27,7 @@
 #include "CompassSwing.h"
 #include "WindFields.h"
 #include "WaypointRose.h"
+#include "StationaryWind.h"
 
 extern void marine_wifi_decode(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const uint8_t* b,int len);
 namespace {
@@ -45,7 +46,7 @@ lv_obj_t *controls=nullptr,*wifiSwitch=nullptr,*wifiStatus=nullptr,*brightnessLa
 uint8_t brightness=100; bool brightnessDirty=false; uint32_t brightnessChanged=0;
 lv_color_t* face=nullptr; static lv_color_t pointerPixels[28*58];
 int paletteMode=0,noGo=35,mountYaw=0,dampingTenths=4;bool distanceMode=false;
-uint32_t uiFrameUs=0,uiMaxUs=0;
+uint32_t uiFrameUs=0,uiMaxUs=0;StationaryWind stationaryWind;bool trueWindEstimated=false;
 uint32_t tint(uint32_t c){unsigned r=c>>16&255,g=c>>8&255,b=c&255;if(!paletteMode)return c;if(paletteMode==1)return ((r*65/100)<<16)|((g*65/100)<<8)|(b*65/100);unsigned v=(r*30+g*59+b*11)/100;return ((v*85/100)<<16)|((v*53/100)<<8)|(v*15/100);}
 struct Styled {lv_obj_t* o;uint32_t c;bool bg;};Styled styled[1200];size_t styledCount=0;
 void themed(lv_obj_t* o,uint32_t c,bool bg=false){if(styledCount<1200)styled[styledCount++]={o,c,bg};if(bg)lv_obj_set_style_bg_color(o,lv_color_hex(tint(c)),0);else lv_obj_set_style_text_color(o,lv_color_hex(tint(c)),0);}
@@ -64,16 +65,17 @@ lv_obj_t* text(lv_obj_t* p,const char* t,const lv_font_t* f,int x,int y,uint32_t
  auto l=lv_label_create(p);lv_label_set_text(l,t);lv_obj_set_style_text_font(l,f,0);lv_obj_set_style_text_color(l,lv_color_hex(col),0);for(auto page:pages)if(p==page){themed(l,col);break;}lv_obj_update_layout(l);lv_obj_align(l,LV_ALIGN_TOP_LEFT,x-lv_obj_get_width(l)/2,y-lv_obj_get_height(l)/2);lv_obj_add_flag(l,LV_OBJ_FLAG_GESTURE_BUBBLE);return l;
 }
 lv_point_t windTick[2][72][2],windHead[2][4];lv_obj_t* windTicks[2][72]={},*windLabels[2][12]={},*windDots[2][7][16]={},*windAngles[2]={},*windArrows[2]={};
+#include "WindArrow.h"
 lv_point_t polarPt(float a,float r,int cy=240){return {(lv_coord_t)(240+r*sinf(a*RAD)),(lv_coord_t)(cy-r*cosf(a*RAD))};}
 void lineStyle(lv_obj_t* o,uint32_t c,int w){lv_obj_set_style_line_color(o,lv_color_hex(tint(c)),0);lv_obj_set_style_line_width(o,w,0);}
 lv_obj_t* lineObj(lv_obj_t* p,lv_point_t* pts,int n,uint32_t c,int w){auto o=lv_line_create(p);lv_obj_set_pos(o,0,0);lv_line_set_points(o,pts,n);lineStyle(o,c,w);lv_obj_clear_flag(o,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_flag(o,LV_OBJ_FLAG_GESTURE_BUBBLE);return o;}
 void makeFace(){}
 void buildDial(int i){
- auto p=pages[i];auto ring=lv_obj_create(p);lv_obj_remove_style_all(ring);lv_obj_set_size(ring,414,414);lv_obj_set_pos(ring,33,33);lv_obj_set_style_radius(ring,LV_RADIUS_CIRCLE,0);lv_obj_set_style_border_width(ring,2,0);lv_obj_set_style_border_color(ring,lv_color_hex(0x53616e),0);lv_obj_clear_flag(ring,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
+ auto p=pages[i];auto ring=lv_obj_create(p);lv_obj_remove_style_all(ring);lv_obj_set_size(ring,446,446);lv_obj_set_pos(ring,17,17);lv_obj_set_style_radius(ring,LV_RADIUS_CIRCLE,0);lv_obj_set_style_border_width(ring,2,0);lv_obj_set_style_border_color(ring,lv_color_hex(0x53616e),0);lv_obj_clear_flag(ring,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
  for(int r=0;r<7;r++)for(int j=0;j<16;j++){auto d=lv_obj_create(p);windDots[i][r][j]=d;lv_obj_remove_style_all(d);lv_obj_set_size(d,4,4);lv_obj_set_style_radius(d,LV_RADIUS_CIRCLE,0);lv_obj_set_style_bg_opa(d,LV_OPA_COVER,0);themed(d,0xff4a52,true);lv_obj_clear_flag(d,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);}
- for(int j=0;j<72;j++){windTick[i][j][0]=polarPt(j*5,j%6==0?185:j%2==0?192:198);windTick[i][j][1]=polarPt(j*5,205);windTicks[i][j]=lineObj(p,windTick[i][j],2,0xffffff,j%6==0?3:1);}
- for(int j=0;j<12;j++){int a=j*30;auto q=polarPt(a,165);char b[12];snprintf(b,sizeof b,"%d",a>180?360-a:a);windLabels[i][j]=text(p,b,&inter_24,q.x,q.y,a>180?0xff4a52:a>0&&a<180?0x55e47d:0xffffff);}
- text(p,i==0?"APPARENT WIND":"TRUE WIND",&inter_24,240,150);text(p,i==0?"RELATIVE TO BOW":"GPS / GROUND",&inter_16,240,177,0xaebbc7);dial[i].speed=text(p,"--",&inter_96,240,244);text(p,"kn",&inter_24,240,307);windAngles[i]=text(p,"--",&inter_24,240,335);dial[i].note=text(p,"NO DATA",&inter_16,240,368,0xffbb45);windArrows[i]=lineObj(p,windHead[i],4,i?0x55e47d:0x42b4ff,4);
+ for(int j=0;j<72;j++){windTick[i][j][0]=polarPt(j*5,j%6==0?200:j%2==0?207:213);windTick[i][j][1]=polarPt(j*5,221);windTicks[i][j]=lineObj(p,windTick[i][j],2,0xffffff,j%6==0?3:1);}
+ for(int j=0;j<12;j++){int a=j*30;auto q=polarPt(a,180);char b[12];snprintf(b,sizeof b,"%d",a>180?360-a:a);windLabels[i][j]=text(p,b,&inter_24,q.x,q.y,a>180?0xff4a52:a>0&&a<180?0x55e47d:0xffffff);}
+ auto titleLeft=text(p,i==0?"APPARENT":"TRUE",&inter_24,70,18);lv_obj_align(titleLeft,LV_ALIGN_TOP_LEFT,7,3);auto titleRight=text(p,"WIND",&inter_24,410,18);lv_obj_align(titleRight,LV_ALIGN_TOP_RIGHT,-7,3);dial[i].speed=text(p,"--",&inter_96,240,244);text(p,"kn",&inter_24,240,307);windAngles[i]=text(p,"--",&inter_24,240,335);dial[i].note=text(p,"NO DATA",&inter_16,240,368,0xffbb45);windArrows[i]=makeWindArrow(p,i);
 }
 void center(lv_obj_t* l,int y){lv_obj_update_layout(l);lv_obj_align(l,LV_ALIGN_TOP_LEFT,C-lv_obj_get_width(l)/2,y-lv_obj_get_height(l)/2);}
 void show(int i,float speed,float angle,const char* reason){
@@ -81,7 +83,7 @@ void show(int i,float speed,float angle,const char* reason){
  for(int r=0;r<7;r++)for(int j=0;j<16;j++){auto o=windDots[i][r][j];if(isfinite(angle)){auto q=polarPt(-noGo+2.f*noGo*j/15,125+r*8);lv_obj_set_pos(o,q.x-2,q.y-2);lv_obj_clear_flag(o,LV_OBJ_FLAG_HIDDEN);}else lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN);}
  for(int j=0;j<72;j++)lineStyle(windTicks[i][j],0xffffff,j%6==0?3:1);
  for(int j=0;j<12;j++){if(distanceMode&&j%3)lv_obj_add_flag(windLabels[i][j],LV_OBJ_FLAG_HIDDEN);else lv_obj_clear_flag(windLabels[i][j],LV_OBJ_FLAG_HIDDEN);}
- if(isfinite(angle)){float a=remainderf(angle,360);snprintf(b,sizeof b,"%.0f° %s",fabsf(a),a<0?"PORT":a>0?"STBD":"");auto p=windHead[i];p[0]=polarPt(a,174);p[1]=polarPt(a-5,212);p[2]=polarPt(a+5,212);p[3]=p[0];lv_line_set_points(windArrows[i],p,4);lineStyle(windArrows[i],i?0x55e47d:0x42b4ff,i?3:7);lv_obj_clear_flag(windArrows[i],LV_OBJ_FLAG_HIDDEN);}else{strcpy(b,"--");lv_obj_add_flag(windArrows[i],LV_OBJ_FLAG_HIDDEN);}lv_label_set_text(windAngles[i],b);center(windAngles[i],335);
+ if(isfinite(angle)){float a=remainderf(angle,360);snprintf(b,sizeof b,"%.0f° %s",fabsf(a),a<0?"PORT":a>0?"STBD":"");drawWindArrow(i,a);lv_obj_clear_flag(windArrows[i],LV_OBJ_FLAG_HIDDEN);}else{strcpy(b,"--");lv_obj_add_flag(windArrows[i],LV_OBJ_FLAG_HIDDEN);}lv_label_set_text(windAngles[i],b);center(windAngles[i],335);
 }
 void gatewaySettings(lv_event_t*);
 void gatewayBoot();
@@ -105,7 +107,7 @@ void mountChange(lv_event_t* e){mountYaw=lv_dropdown_get_selected(lv_event_get_t
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY SETTINGS · V0.16",&inter_24,240,24);
+ text(controls,"DISPLAY SETTINGS · V0.17",&inter_24,240,24);
  text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
  char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);
@@ -536,9 +538,9 @@ void instrument_poll(){
  float h=trueHeading(n,now),c=trueCog(n,now),s=fresh(n.gps,now)?n.gps.b:NAN;
  float mag=magneticHeading(n,now);if(localHeadingValid(now)&&swing.phase==CompassSwing::Idle){mag=imuHeading;float v=variation(n,now);h=isfinite(v)?wrap(mag+v):NAN;}
  bool wind=fresh(n.wind,now);float aws=wind?n.wind.a:NAN,awa=wind?n.wind.b:NAN;bool windPair=isfinite(aws)&&isfinite(awa);
- float tws=NAN,twa=NAN;const char* why="";
+ float tws=NAN,twa=NAN;const char* why="";bool stationary=stationaryWind.update(now,isfinite(s)?s*KNOTS:NAN);trueWindEstimated=false;
  if(!windPair)why="NO WIND DATA";
- else if(isfinite(s)&&s<.05f){tws=aws;twa=awa;} // zero ground speed: relative ground wind equals apparent
+ else if(stationary){tws=aws;twa=awa;trueWindEstimated=true;why="STATIONARY ESTIMATE";}
  else if(!isfinite(h))why="NO HEADING";
  else if(!isfinite(s)||(!isfinite(c)&&s>=.05f))why="NO GPS COURSE";
  else {
