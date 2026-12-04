@@ -21,6 +21,18 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Verify current published instrument image
+        run: |
+          python - <<'PY'
+          import json,hashlib
+          from pathlib import Path
+          d=Path('web/instrument'); m=json.loads((d/'manifest.json').read_text()); p=m['builds'][0]['parts'][0]['path'].split('?')[0]
+          b=(d/p).read_bytes(); expected=(d/'SHA256SUMS.txt').read_text().split()[0]
+          assert hashlib.sha256(b).hexdigest()==expected
+          print('Deploying instrument firmware V'+m['version'],p,expected)
+          PY
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -30,4 +42,5 @@ jobs:
       - uses: actions/deploy-pages@v4
         id: deployment
 
-# Redeploy the verified Marine Instruments V0.9 release from main.
+# Always deploy the current main branch after acquiring the Pages concurrency lock.
+# Never deploy a stale triggering commit over a newer firmware release.
