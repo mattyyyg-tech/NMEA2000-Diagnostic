@@ -1,8 +1,8 @@
-name: Build experimental Wi-Fi gateway instruments V0.12
+name: Build Marine Instruments V0.13
 on:
   workflow_dispatch:
   push:
-    branches: [experimental-sensors-v012]
+    branches: [instruments-v013]
     paths:
       - 'instrument/**'
       - '.github/workflows/instrument.yml'
@@ -45,12 +45,12 @@ jobs:
           Path('out/SHA256SUMS.txt').write_text(sha+'  instrument-full.bin\n')
           for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
               shutil.copyfile(Path('upstream')/n,Path('out')/n)
-          Path('out/manifest.json').write_text(json.dumps({'name':'Sensor Marine Instruments V0.12 (experimental)','version':'0.12','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=012','offset':0}]}]},indent=2))
+          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.13 (experimental)','version':'0.13','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=013','offset':0}]}]},indent=2))
           print('Verified SHA256:',sha)
           PY
           git -C upstream rev-parse HEAD > out/upstream-commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: gateway-instruments-v012
+          name: marine-instruments-v013
           path: out/
           if-no-files-found: error

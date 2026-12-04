@@ -52,3 +52,5 @@ s=replace(s,'static void handle_n2k_msg(const tN2kMsg& msg) {\n    instrument_re
 s=replace(s,'    init_sensor_mutex();\n\n    // WiFi gateway selected','    init_sensor_mutex();\n    if(marine_wifi_client()){n2k_running=true;return;} // WiFi receiver, no CAN driver.\n\n    // WiFi gateway selected')
 s+='\nvoid marine_wifi_decode(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const uint8_t* b,int len){if(!marine_wifi_client()||len<1||len>223)return;tN2kMsg msg;msg.SetPGN(p);msg.Source=src;msg.Destination=dst;msg.Priority=pri;msg.DataLen=len;memcpy(msg.Data,b,len);handle_n2k_msg(msg);}\n'
 p.write_text(s,encoding='utf-8')
+
+shutil.copy2(Path(__file__).with_name('marine_v013.h'),src/'marine_v013.h')

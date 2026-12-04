@@ -32,13 +32,21 @@ struct Nav { Sample wind,gps,heading,variation,position,depth,lastGoodDepth,wate
 Nav live;
 uint32_t lastEngineRun=0;bool engineRunSeen=false;
 portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
-constexpr int PAGE_COUNT=10;
+constexpr int PAGE_COUNT=11;
 lv_obj_t* pages[PAGE_COUNT]={};
 struct Dial {lv_obj_t* needle=nullptr;lv_obj_t* speed=nullptr;lv_obj_t* note=nullptr;};
 Dial dial[2]; lv_obj_t* aisMode=nullptr;
 lv_obj_t *controls=nullptr,*wifiSwitch=nullptr,*wifiStatus=nullptr,*brightnessLabel=nullptr;
 uint8_t brightness=100; bool brightnessDirty=false; uint32_t brightnessChanged=0;
 lv_color_t* face=nullptr; static lv_color_t pointerPixels[28*58];
+int paletteMode=0,noGo=35,mountYaw=0,dampingTenths=4;bool distanceMode=false;
+uint32_t uiFrameUs=0,uiMaxUs=0;
+uint32_t tint(uint32_t c){unsigned r=c>>16&255,g=c>>8&255,b=c&255;if(!paletteMode)return c;if(paletteMode==1)return ((r*65/100)<<16)|((g*65/100)<<8)|(b*65/100);unsigned v=(r*30+g*59+b*11)/100;return ((v*85/100)<<16)|((v*53/100)<<8)|(v*15/100);}
+struct Styled {lv_obj_t* o;uint32_t c;bool bg;};Styled styled[1200];size_t styledCount=0;
+void themed(lv_obj_t* o,uint32_t c,bool bg=false){if(styledCount<1200)styled[styledCount++]={o,c,bg};if(bg)lv_obj_set_style_bg_color(o,lv_color_hex(tint(c)),0);else lv_obj_set_style_text_color(o,lv_color_hex(tint(c)),0);}
+void recolor(){for(size_t i=0;i<styledCount;i++){auto e=styled[i];if(e.bg)lv_obj_set_style_bg_color(e.o,lv_color_hex(tint(e.c)),0);else lv_obj_set_style_text_color(e.o,lv_color_hex(tint(e.c)),0);}}
+float smooth(float prev,float v,float dt,bool angle){if(!isfinite(v))return NAN;if(!isfinite(prev)||!dampingTenths)return v;float d=angle?remainderf(v-prev,360):v-prev;return prev+d*dt/(dt+dampingTenths*.1f);}
+
 uint16_t u16(const uint8_t* d){return uint16_t(d[0])|(uint16_t(d[1])<<8);}
 uint32_t u32(const uint8_t* d){return uint32_t(d[0])|(uint32_t(d[1])<<8)|(uint32_t(d[2])<<16)|(uint32_t(d[3])<<24);}
 bool angleOK(uint16_t v){return v<=62832;}
@@ -48,68 +56,27 @@ void store(Sample& s,float a,float b,float c,bool valid){s.a=a;s.b=b;s.c=c;s.val
 float mix(float a,float b,float f){return a+(b-a)*f;}
 uint8_t ch(float v){return uint8_t(fmaxf(0,fminf(255,v)));}
 lv_obj_t* text(lv_obj_t* p,const char* t,const lv_font_t* f,int x,int y,uint32_t col=0xffffff){
- auto l=lv_label_create(p);lv_label_set_text(l,t);lv_obj_set_style_text_font(l,f,0);lv_obj_set_style_text_color(l,lv_color_hex(col),0);lv_obj_update_layout(l);lv_obj_align(l,LV_ALIGN_TOP_LEFT,x-lv_obj_get_width(l)/2,y-lv_obj_get_height(l)/2);lv_obj_add_flag(l,LV_OBJ_FLAG_GESTURE_BUBBLE);return l;
+ auto l=lv_label_create(p);lv_label_set_text(l,t);lv_obj_set_style_text_font(l,f,0);lv_obj_set_style_text_color(l,lv_color_hex(col),0);for(auto page:pages)if(p==page){themed(l,col);break;}lv_obj_update_layout(l);lv_obj_align(l,LV_ALIGN_TOP_LEFT,x-lv_obj_get_width(l)/2,y-lv_obj_get_height(l)/2);lv_obj_add_flag(l,LV_OBJ_FLAG_GESTURE_BUBBLE);return l;
 }
-void makeFace(){
- face=(lv_color_t*)heap_caps_malloc(W*W*sizeof(lv_color_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
- if(!face)return;
- for(int y=0;y<W;y++)for(int x=0;x<W;x++){
-  float dx=x-C,dy=y-C,r=sqrtf(dx*dx+dy*dy),a=atan2f(dx,-dy)/RAD,ab=fabsf(a);
-  float rr=3,gg=5,bb=8;
-  if(r>232&&r<239){float shine=0.5f+0.5f*cosf((a+40)*RAD);rr=25+100*shine;gg=35+115*shine;bb=45+130*shine;}
-  else if(r>226&&r<=232){rr=19;gg=29;bb=40;}
-  else if(r>=118&&r<=225){
-   float glow=expf(-powf((r-208)/31,2));
-   if(ab>35){
-    float fade=fminf(1,(ab-35)/120);
-    float intensity=glow*(1-0.35f*fade);
-    rr=5+intensity*(a<0?mix(240,185,fade):mix(0,185,fade));
-    gg=5+intensity*(a>0?mix(220,185,fade):mix(0,185,fade));
-    bb=8+intensity*mix(0,200,fade);
-   }else if(r<182){
-    rr=30;gg=2;bb=3;
-    int px=(x+(y/8%2)*4)%8-4,py=y%8-4;
-    if(px*px+py*py<=4){rr=235;gg=5;bb=6;}
-   }
-   if(ab>=34.65f&&ab<=35.35f&&r<=182){rr=245;gg=12;bb=12;}
-  } else if(r>113&&r<119){float z=1-fabsf(r-116)/3;rr=10+35*z;gg=25+145*z;bb=32+190*z;}
-  if(r>180&&r<203){
-    float nearest=roundf(a/10)*10,delta=fabsf(a-nearest);
-    bool major=int(fabsf(nearest)+.5f)%30==0;
-    if(delta<(major?.75f:.40f)&&r>(major?180:194)){rr=gg=bb=246;}
-    if(fabsf(ab-35)<.6f&&r>180){rr=gg=bb=246;}
-  }
-  face[y*W+x]=lv_color_make(ch(rr),ch(gg),ch(bb));
- }
- for(int y=0;y<58;y++)for(int x=0;x<28;x++){
-  bool in=y>=2&&y<=55&&fabsf(x-13.5f)<=(y-2)*13.5f/53;
-  pointerPixels[y*28+x]=in?lv_color_hex(0xffe600):LV_COLOR_CHROMA_KEY;
- }
-}
+lv_point_t windTick[2][72][2],windHead[2][4];lv_obj_t* windTicks[2][72]={},*windLabels[2][12]={},*windDots[2][7][16]={},*windAngles[2]={},*windArrows[2]={};
+lv_point_t polarPt(float a,float r,int cy=240){return {(lv_coord_t)(240+r*sinf(a*RAD)),(lv_coord_t)(cy-r*cosf(a*RAD))};}
+void lineStyle(lv_obj_t* o,uint32_t c,int w){lv_obj_set_style_line_color(o,lv_color_hex(tint(c)),0);lv_obj_set_style_line_width(o,w,0);}
+lv_obj_t* lineObj(lv_obj_t* p,lv_point_t* pts,int n,uint32_t c,int w){auto o=lv_line_create(p);lv_obj_set_pos(o,0,0);lv_line_set_points(o,pts,n);lineStyle(o,c,w);lv_obj_clear_flag(o,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_flag(o,LV_OBJ_FLAG_GESTURE_BUBBLE);return o;}
+void makeFace(){}
 void buildDial(int i){
- auto p=pages[i]; if(face){auto c=lv_canvas_create(p);lv_canvas_set_buffer(c,face,W,W,LV_IMG_CF_TRUE_COLOR);lv_obj_set_pos(c,0,0);lv_obj_clear_flag(c,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_flag(c,LV_OBJ_FLAG_GESTURE_BUBBLE);}
- for(int a:{0,30,60,90,120,150,180,210,240,270,300,330}){
-  char t[12];snprintf(t,sizeof t,"%d°",a>180?360-a:a);
-  text(p,t,&inter_24,C+int(210*sinf(a*RAD)),C-int(210*cosf(a*RAD)));
- }
- text(p,i==0?"APPARENT":"TRUE",&inter_24,C,167);
- text(p,"WIND",&inter_24,C,192);
- dial[i].speed=text(p,"--",&inter_72,C,252);
- text(p,"kn",&inter_24,C,305);
- dial[i].note=text(p,"NO DATA",&inter_16,C,335,0xffbb45);
- auto n=lv_canvas_create(p);dial[i].needle=n;
- lv_canvas_set_buffer(n,pointerPixels,28,58,LV_IMG_CF_TRUE_COLOR_CHROMA_KEYED);
- lv_img_set_pivot(n,14,29);lv_obj_clear_flag(n,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_flag(n,LV_OBJ_FLAG_GESTURE_BUBBLE);lv_obj_add_flag(n,LV_OBJ_FLAG_HIDDEN);
- text(p,i==0?"APPARENT":"GROUND TRUE",&inter_16,240,460,0x91a5bd);
+ auto p=pages[i];auto ring=lv_obj_create(p);lv_obj_remove_style_all(ring);lv_obj_set_size(ring,414,414);lv_obj_set_pos(ring,33,33);lv_obj_set_style_radius(ring,LV_RADIUS_CIRCLE,0);lv_obj_set_style_border_width(ring,2,0);lv_obj_set_style_border_color(ring,lv_color_hex(0x53616e),0);lv_obj_clear_flag(ring,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
+ for(int r=0;r<7;r++)for(int j=0;j<16;j++){auto d=lv_obj_create(p);windDots[i][r][j]=d;lv_obj_remove_style_all(d);lv_obj_set_size(d,4,4);lv_obj_set_style_radius(d,LV_RADIUS_CIRCLE,0);lv_obj_set_style_bg_opa(d,LV_OPA_COVER,0);themed(d,0xff4a52,true);lv_obj_clear_flag(d,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);}
+ for(int j=0;j<72;j++){windTick[i][j][0]=polarPt(j*5,j%6==0?185:j%2==0?192:198);windTick[i][j][1]=polarPt(j*5,205);windTicks[i][j]=lineObj(p,windTick[i][j],2,0xffffff,j%6==0?3:1);}
+ for(int j=0;j<12;j++){int a=j*30;auto q=polarPt(a,165);char b[12];snprintf(b,sizeof b,"%d",a>180?360-a:a);windLabels[i][j]=text(p,b,&inter_24,q.x,q.y,a>180?0xff4a52:a>0&&a<180?0x55e47d:0xffffff);}
+ text(p,i==0?"APPARENT WIND":"TRUE WIND",&inter_24,240,150);text(p,i==0?"RELATIVE TO BOW":"GPS / GROUND",&inter_16,240,177,0xaebbc7);dial[i].speed=text(p,"--",&inter_72,240,244);text(p,"kn",&inter_24,240,300);windAngles[i]=text(p,"--",&inter_24,240,335);dial[i].note=text(p,"NO DATA",&inter_16,240,368,0xffbb45);windArrows[i]=lineObj(p,windHead[i],4,i?0x55e47d:0x42b4ff,4);
 }
 void center(lv_obj_t* l,int y){lv_obj_update_layout(l);lv_obj_align(l,LV_ALIGN_TOP_LEFT,C-lv_obj_get_width(l)/2,y-lv_obj_get_height(l)/2);}
 void show(int i,float speed,float angle,const char* reason){
- auto& d=dial[i];char b[20];if(isfinite(speed))snprintf(b,sizeof b,"%.1f",speed*KNOTS);else strcpy(b,"--");
- lv_label_set_text(d.speed,b);center(d.speed,252);
- lv_label_set_text(d.note,reason);center(d.note,335);
- if(isfinite(angle)){
-  angle=wrap(angle);lv_obj_set_pos(d.needle,C+int(147*sinf(angle*RAD))-14,C-int(147*cosf(angle*RAD))-29);lv_img_set_angle(d.needle,int16_t(lroundf(angle*10))%3600);lv_obj_clear_flag(d.needle,LV_OBJ_FLAG_HIDDEN);
- }else lv_obj_add_flag(d.needle,LV_OBJ_FLAG_HIDDEN);
+ auto& d=dial[i];char b[32];if(isfinite(speed))snprintf(b,sizeof b,"%.1f",speed*KNOTS);else strcpy(b,"--");lv_label_set_text(d.speed,b);center(d.speed,244);lv_label_set_text(d.note,reason);center(d.note,368);
+ for(int r=0;r<7;r++)for(int j=0;j<16;j++){auto o=windDots[i][r][j];if(isfinite(angle)){auto q=polarPt(-noGo+2.f*noGo*j/15,125+r*8);lv_obj_set_pos(o,q.x-2,q.y-2);lv_obj_clear_flag(o,LV_OBJ_FLAG_HIDDEN);}else lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN);}
+ for(int j=0;j<72;j++)lineStyle(windTicks[i][j],0xffffff,j%6==0?3:1);
+ for(int j=0;j<12;j++){if(distanceMode&&j%3)lv_obj_add_flag(windLabels[i][j],LV_OBJ_FLAG_HIDDEN);else lv_obj_clear_flag(windLabels[i][j],LV_OBJ_FLAG_HIDDEN);}
+ if(isfinite(angle)){float a=remainderf(angle,360);snprintf(b,sizeof b,"%.0f° %s",fabsf(a),a<0?"PORT":a>0?"STBD":"");auto p=windHead[i];p[0]=polarPt(a,174);p[1]=polarPt(a-5,212);p[2]=polarPt(a+5,212);p[3]=p[0];lv_line_set_points(windArrows[i],p,4);lineStyle(windArrows[i],i?0x55e47d:0x42b4ff,i?3:7);lv_obj_clear_flag(windArrows[i],LV_OBJ_FLAG_HIDDEN);}else{strcpy(b,"--");lv_obj_add_flag(windArrows[i],LV_OBJ_FLAG_HIDDEN);}lv_label_set_text(windAngles[i],b);center(windAngles[i],335);
 }
 void gatewaySettings(lv_event_t*);
 void gatewayBoot();
@@ -120,23 +87,29 @@ void closeControls(lv_event_t*){lv_obj_add_flag(controls,LV_OBJ_FLAG_HIDDEN);}
 void controlGesture(lv_event_t*){auto in=lv_indev_get_act();if(in&&lv_indev_get_gesture_dir(in)==LV_DIR_TOP){lv_indev_wait_release(in);closeControls(nullptr);}}
 void brightnessChangedEvent(lv_event_t* e){
  brightness=uint8_t(lv_slider_get_value(lv_event_get_target(e)));
- Set_Backlight(brightness);char b[16];snprintf(b,sizeof b,"%u%%",unsigned(brightness));lv_label_set_text(brightnessLabel,b);center(brightnessLabel,241);
+ Set_Backlight(brightness);char b[32];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));lv_label_set_text(brightnessLabel,b);center(brightnessLabel,153);
  brightnessDirty=true;brightnessChanged=millis();
 }
+void saveDisplay(){Preferences p;if(p.begin("v013display",false)){p.putUChar("palette",paletteMode);p.putBool("distance",distanceMode);p.putUChar("damping",dampingTenths);p.putUChar("nogo",noGo);p.putUChar("mount",mountYaw);p.end();}}
+void selectPalette(lv_event_t* e){paletteMode=lv_dropdown_get_selected(lv_event_get_target(e));recolor();saveDisplay();}
+void selectDistance(lv_event_t* e){distanceMode=lv_obj_has_state(lv_event_get_target(e),LV_STATE_CHECKED);saveDisplay();}
+lv_obj_t *dampText=nullptr,*noGoText=nullptr;
+void dampingChange(lv_event_t* e){dampingTenths=lv_slider_get_value(lv_event_get_target(e));lv_label_set_text_fmt(dampText,"DAMPING %.1f s",dampingTenths*.1f);saveDisplay();}
+void noGoChange(lv_event_t* e){noGo=lv_slider_get_value(lv_event_get_target(e));lv_label_set_text_fmt(noGoText,"NO-GO ±%d°",noGo);saveDisplay();}
+void mountChange(lv_event_t* e){mountYaw=lv_dropdown_get_selected(lv_event_get_target(e));saveDisplay();}
 void buildControls(){
- controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);
- lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
- lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_hex(0x0b141f),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);
- lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY CONTROLS",&inter_24,240,39);
- auto wifi=lv_btn_create(controls);lv_obj_set_size(wifi,420,78);lv_obj_set_pos(wifi,30,78);lv_obj_add_event_cb(wifi,gatewaySettings,LV_EVENT_CLICKED,nullptr);auto wl=lv_label_create(wifi);lv_label_set_text(wl,"WI-FI GATEWAY / SETUP");lv_obj_set_style_text_font(wl,&inter_24,0);lv_obj_center(wl);
- text(controls,"SCREEN BRIGHTNESS",&inter_24,240,204);
- char b[16];snprintf(b,sizeof b,"%u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_24,240,241);
- auto slider=lv_slider_create(controls);lv_obj_set_size(slider,368,18);lv_obj_set_pos(slider,56,284);lv_slider_set_range(slider,5,100);lv_slider_set_value(slider,brightness,LV_ANIM_OFF);lv_obj_add_event_cb(slider,brightnessChangedEvent,LV_EVENT_VALUE_CHANGED,nullptr);lv_obj_add_flag(slider,LV_OBJ_FLAG_GESTURE_BUBBLE);
- text(controls,"DIM",&inter_16,67,322,0xa1b5c9);text(controls,"BRIGHT",&inter_16,405,322,0xa1b5c9);
- auto back=lv_btn_create(controls);lv_obj_set_size(back,360,64);lv_obj_set_pos(back,60,363);lv_obj_add_event_cb(back,closeControls,LV_EVENT_CLICKED,nullptr);lv_obj_add_flag(back,LV_OBJ_FLAG_GESTURE_BUBBLE);
- auto l=lv_label_create(back);lv_label_set_text(l,"RETURN TO INSTRUMENT");lv_obj_set_style_text_font(l,&inter_24,0);lv_obj_center(l);lv_obj_add_flag(l,LV_OBJ_FLAG_GESTURE_BUBBLE);
- text(controls,"Swipe up to close",&inter_16,240,451,0xa1b5c9);
+ controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
+ lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
+ text(controls,"DISPLAY SETTINGS · V0.13",&inter_24,240,24);
+ text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
+ text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
+ char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);
+ auto slider=lv_slider_create(controls);lv_obj_set_size(slider,400,12);lv_obj_set_pos(slider,40,177);lv_slider_set_range(slider,5,100);lv_slider_set_value(slider,brightness,LV_ANIM_OFF);lv_obj_add_event_cb(slider,brightnessChangedEvent,LV_EVENT_VALUE_CHANGED,nullptr);
+ snprintf(b,sizeof b,"DAMPING %.1f s",dampingTenths*.1f);dampText=text(controls,b,&inter_16,240,216);auto d=lv_slider_create(controls);lv_obj_set_size(d,400,12);lv_obj_set_pos(d,40,239);lv_slider_set_range(d,0,20);lv_slider_set_value(d,dampingTenths,LV_ANIM_OFF);lv_obj_add_event_cb(d,dampingChange,LV_EVENT_RELEASED,nullptr);
+ snprintf(b,sizeof b,"NO-GO ±%d°",noGo);noGoText=text(controls,b,&inter_16,240,277);auto n=lv_slider_create(controls);lv_obj_set_size(n,400,12);lv_obj_set_pos(n,40,300);lv_slider_set_range(n,25,60);lv_slider_set_value(n,noGo,LV_ANIM_OFF);lv_obj_add_event_cb(n,noGoChange,LV_EVENT_RELEASED,nullptr);
+ text(controls,"IMU FORWARD",&inter_16,88,347);auto yaw=lv_dropdown_create(controls);lv_dropdown_set_options(yaw,"+Y FORWARD\n+X FORWARD\n-Y FORWARD\n-X FORWARD");lv_dropdown_set_selected(yaw,mountYaw);lv_obj_set_size(yaw,230,42);lv_obj_set_pos(yaw,224,327);lv_obj_add_event_cb(yaw,mountChange,LV_EVENT_VALUE_CHANGED,nullptr);
+ auto wifi=lv_btn_create(controls);lv_obj_set_size(wifi,214,65);lv_obj_set_pos(wifi,14,393);lv_obj_add_event_cb(wifi,gatewaySettings,LV_EVENT_CLICKED,nullptr);auto wl=lv_label_create(wifi);lv_label_set_text(wl,"WI-FI SETUP");lv_obj_set_style_text_font(wl,&inter_24,0);lv_obj_center(wl);
+ auto back=lv_btn_create(controls);lv_obj_set_size(back,214,65);lv_obj_set_pos(back,252,393);lv_obj_add_event_cb(back,closeControls,LV_EVENT_CLICKED,nullptr);auto l=lv_label_create(back);lv_label_set_text(l,"RETURN");lv_obj_set_style_text_font(l,&inter_24,0);lv_obj_center(l);
  lv_obj_add_flag(controls,LV_OBJ_FLAG_HIDDEN);
 }
 // Depth history is stored in raw transducer metres, so changing calibration
@@ -228,7 +201,7 @@ void renderDepth(uint32_t now,float sog,float raw,bool held,uint32_t age){
  // After five seconds, alternate amber with the normal colour at 1 Hz.
  bool stale=held&&age>=5000;
  uint32_t normalColor=isfinite(clearance)&&clearance<=1?0xff3838:0xffffff;
- bool amberPhase=stale&&(((age-5000)/500)%2==0);
+ bool amberPhase=stale;
  lv_obj_set_style_text_color(depthValue,lv_color_hex(amberPhase?0xffbb45:normalColor),0);
  if(!offsetSet)snprintf(b,sizeof b,"SET KEEL OFFSET%s",stale?" | LAST DATA":"");
  else if(!isfinite(raw))snprintf(b,sizeof b,"WAITING FOR DEPTH");
@@ -490,11 +463,12 @@ void pollPolar(uint32_t now,const Nav& n,float tws,float twa,float sog,bool moto
 }
 #include "marine_extra.h"
 #include "marine_gateway.h"
+#include "marine_v013.h"
 void gesture(lv_event_t* e){
  auto in=lv_indev_get_act();if(!in)return;
  auto dir=lv_indev_get_gesture_dir(in);if(lv_scr_act()==pages[6]&&dir==LV_DIR_TOP){lv_indev_wait_release(in);openCal(nullptr);return;}if(calPage&&lv_scr_act()==calPage)return;if(dir==LV_DIR_BOTTOM&&controls){lv_indev_wait_release(in);lv_obj_clear_flag(controls,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(controls);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[4]){lv_indev_wait_release(in);openDepth(nullptr);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[5]){lv_indev_wait_release(in);openWardrobe(nullptr);return;}if(dir!=LV_DIR_LEFT&&dir!=LV_DIR_RIGHT)return;
  int i=0;while(i<PAGE_COUNT-1&&pages[i]!=lv_scr_act())i++;
- int n=(i+(dir==LV_DIR_LEFT?1:PAGE_COUNT-1))%PAGE_COUNT;
+ const int order[]={6,0,1,4,3,2,7,8,5,9,10};int pos=0;while(pos<PAGE_COUNT-1&&order[pos]!=i)pos++;int n=order[(pos+(dir==LV_DIR_LEFT?1:PAGE_COUNT-1))%PAGE_COUNT];
  lv_indev_wait_release(in);lv_obj_invalidate(pages[n]);lv_scr_load_anim(pages[n],dir==LV_DIR_LEFT?LV_SCR_LOAD_ANIM_MOVE_LEFT:LV_SCR_LOAD_ANIM_MOVE_RIGHT,240,0,false);
 }
 void bubble(lv_obj_t* p){for(uint32_t i=0;i<lv_obj_get_child_cnt(p);i++){auto c=lv_obj_get_child(p,i);lv_obj_add_flag(c,LV_OBJ_FLAG_GESTURE_BUBBLE);bubble(c);}}
@@ -533,7 +507,7 @@ void instrument_receive(uint32_t p,const uint8_t* b,int len){
 bool save_instrument_range(int s){Preferences p;if(!p.begin("windradar",false))return false;bool ok=p.putUChar("range",screen_configs[s].graph_time_range)==1;p.end();return ok;}
 void instrument_begin(){
  WiFi.persistent(false);WiFi.softAPdisconnect(true);WiFi.disconnect(true);WiFi.mode(WIFI_OFF);
- {Preferences p;if(p.begin("winddisplay",true)){brightness=p.getUChar("brightness",100);p.end();}if(brightness<5||brightness>100)brightness=100;}Set_Backlight(brightness);buzzer_mode=1;
+ {Preferences p;if(p.begin("winddisplay",true)){brightness=p.getUChar("brightness",100);p.end();}if(brightness<5||brightness>100)brightness=100;}Set_Backlight(brightness);buzzer_mode=1;{Preferences p;if(p.begin("v013display",true)){paletteMode=p.getUChar("palette",0);distanceMode=p.getBool("distance",false);dampingTenths=p.getUChar("damping",4);noGo=p.getUChar("nogo",35);mountYaw=p.getUChar("mount",0);p.end();}if(paletteMode>2)paletteMode=0;if(noGo<25||noGo>60)noGo=35;if(dampingTenths>20)dampingTenths=4;if(mountYaw>3)mountYaw=0;}
  for(int i=0;i<PAGE_COUNT;i++){pages[i]=lv_obj_create(NULL);lv_obj_clear_flag(pages[i],LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);lv_obj_add_flag(pages[i],LV_OBJ_FLAG_CLICKABLE);lv_obj_set_style_bg_color(pages[i],lv_color_black(),0);lv_obj_set_style_bg_opa(pages[i],LV_OPA_COVER,0);lv_obj_set_style_pad_all(pages[i],0,0);lv_obj_add_event_cb(pages[i],gesture,LV_EVENT_GESTURE,nullptr);}
  ui_Screen1=pages[0];ui_Screen2=pages[1];ui_Screen3=pages[2];ui_Screen4=pages[3];
  screen_configs[2].display_type=DISPLAY_TYPE_ANCHOR;screen_configs[3].display_type=DISPLAY_TYPE_AIS;
@@ -542,7 +516,7 @@ void instrument_begin(){
  anchor_display_create(2);ais_display_create(3);
  aisMode=text(pages[3],"NORTH UP - NO HEADING",&inter_16,240,12,0xffbb45);
  {Preferences p;if(p.begin("keeldepth",true)){uint32_t k=p.getUInt("config",0);p.end();int m=(k>>8)&255,o=int(k&255)-100;if((k&0xffff0000u)==0x4b440000u&&o>=-100&&o<=100&&(m==1||m==2||m==3||m==10)){offsetTenths=o;historyMinutes=m;offsetSet=true;}}}
- buildSpeedDepth();loadPolar();buildPolar();buildExtras();
+ buildSpeedDepth();loadPolar();buildPolar();buildExtras();buildV013();
  for(auto p:pages)bubble(p);
  buildControls();buildDepthPanel();buildWardrobe();
  lv_scr_load(pages[6]);gatewayBoot();enable_nmea2000();if(!gatewayClient())initSensors();
@@ -566,9 +540,9 @@ void instrument_poll(){
   tws=hypotf(x,y);if(tws>=.01f)twa=wrap(atan2f(y,x)/RAD-h);
  }
  gatewayPublish(now,n,mag,aws,awa,tws,twa,s);
- updateExtras(now,n,mag,aws,awa,tws,twa,s);
- if(lv_scr_act()==pages[0])show(0,aws,awa,wind?"":"NO WIND");
- if(lv_scr_act()==pages[1])show(1,tws,twa,why);
+ uint32_t frameStart=micros();updateV013(now,n,mag,aws,awa,tws,twa,s);
+ if(lv_scr_act()==pages[0])show(0,aws,displayAwa,wind?"":"NO WIND");
+ if(lv_scr_act()==pages[1])show(1,tws,displayTwa,why);
  float lat=fresh(n.position,now)?n.position.a:NAN,lon=fresh(n.position,now)?n.position.b:NAN;
  float depth=fresh(n.depth,now)?n.depth.a:NAN;
  // Bridge brief dropouts using the last actual measurement, not the last
@@ -586,4 +560,5 @@ void instrument_poll(){
   lv_label_set_text(aisMode,!isfinite(lat)?"NO GPS POSITION":isfinite(h)?"HEAD UP":"NORTH UP - NO HEADING");
   ais_display_update(3,lat,lon,c,isfinite(s)?s*KNOTS:NAN,h);
  }
+uiFrameUs=micros()-frameStart;if(uiFrameUs>uiMaxUs)uiMaxUs=uiFrameUs;
 }
