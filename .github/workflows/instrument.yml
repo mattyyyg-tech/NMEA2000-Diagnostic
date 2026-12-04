@@ -54,3 +54,65 @@ jobs:
           name: marine-instruments-v013
           path: out/
           if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/instruments-v013'
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Confirm candidate is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/${{ github.repository }}/branches/instruments-v013 --jq .commit.sha)" = "$GITHUB_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          name: marine-instruments-v013
+          path: out
+      - name: Verify and stage versioned firmware
+        run: |
+          cd out
+          sha256sum -c SHA256SUMS.txt
+          cd ..
+          python - <<'PY'
+          import json,hashlib,shutil,os
+          from pathlib import Path
+          d=Path('web/instrument'); p=Path('out/instrument-full.bin'); b=p.read_bytes()
+          sha=hashlib.sha256(b).hexdigest()
+          assert b[0]==0xe9 and b[0x8000:0x8002]==bytes.fromhex('aa50') and b[0x100000]==0xe9
+          m=json.loads(Path('out/manifest.json').read_text()); assert m['version']=='0.13'
+          old=json.loads((d/'manifest.json').read_text()); assert old['version'] in ('0.12','0.13')
+          if old['version']=='0.12':
+              (d/'manifest-v012.json').write_text(json.dumps(old,indent=2)+'\n')
+          name='instrument-v0.13-'+sha[:12]+'.bin'; shutil.copyfile(p,d/name)
+          m['builds'][0]['parts'][0]['path']=name
+          (d/'manifest.json').write_text(json.dumps(m,indent=2)+'\n')
+          (d/'SHA256SUMS.txt').write_text(sha+'  '+name+'\n')
+          (d/'release.json').write_text(json.dumps(dict(version='0.13',source_run=os.environ['GITHUB_RUN_ID'],source_commit=os.environ['GITHUB_SHA'],sha256=sha,hardware_tested=False),indent=2))
+          for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md','upstream-commit.txt'):shutil.copyfile(Path('out')/n,d/n)
+          h=d/'index.html';s=h.read_text()
+          if "m.version==='0.13'" not in s:
+              s=s.replace("m.version==='0.12'?","m.version==='0.13'?'High-contrast wind and compass, weather CSV, attitude, diagnostics, live resource monitor, display settings and Wi-Fi gateway. Experimental native firmware; some layouts retain previous rendering.':m.version==='0.12'?")
+              h.write_text(s)
+          PY
+      - name: Commit verified release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/instrument
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish compiled Marine Instruments V0.13"
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - uses: actions/deploy-pages@v4
