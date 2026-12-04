@@ -12,6 +12,9 @@
 #include "nmea2000_config.h"
 #include "anchor_display.h"
 #include "ais_display.h"
+#include "MarineAisInfo.h"
+#include "AisCpa.h"
+#include <time.h>
 #include "Display_ST7701.h"
 #include "signalk_config.h"
 #include <Wire.h>
@@ -101,7 +104,7 @@ void mountChange(lv_event_t* e){mountYaw=lv_dropdown_get_selected(lv_event_get_t
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY SETTINGS · V0.14",&inter_24,240,24);
+ text(controls,"DISPLAY SETTINGS · V0.15",&inter_24,240,24);
  text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
  char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);
@@ -465,9 +468,10 @@ void pollPolar(uint32_t now,const Nav& n,float tws,float twa,float sog,bool moto
 #include "marine_extra.h"
 #include "marine_gateway.h"
 #include "marine_v013.h"
+#include "marine_ais_ui.h"
 void gesture(lv_event_t* e){
  auto in=lv_indev_get_act();if(!in)return;
- auto dir=lv_indev_get_gesture_dir(in);if(lv_scr_act()==pages[6]&&dir==LV_DIR_TOP){lv_indev_wait_release(in);openCal(nullptr);return;}if(calPage&&lv_scr_act()==calPage)return;if(dir==LV_DIR_BOTTOM&&controls){lv_indev_wait_release(in);lv_obj_clear_flag(controls,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(controls);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[4]){lv_indev_wait_release(in);openDepth(nullptr);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[5]){lv_indev_wait_release(in);openWardrobe(nullptr);return;}if(dir!=LV_DIR_LEFT&&dir!=LV_DIR_RIGHT)return;
+ auto dir=lv_indev_get_gesture_dir(in);if(lv_scr_act()==pages[3]&&dir==LV_DIR_TOP){lv_indev_wait_release(in);aisOpenList(nullptr);return;}if(lv_scr_act()==pages[6]&&dir==LV_DIR_TOP){lv_indev_wait_release(in);openCal(nullptr);return;}if(calPage&&lv_scr_act()==calPage)return;if(dir==LV_DIR_BOTTOM&&controls){lv_indev_wait_release(in);lv_obj_clear_flag(controls,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(controls);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[4]){lv_indev_wait_release(in);openDepth(nullptr);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[5]){lv_indev_wait_release(in);openWardrobe(nullptr);return;}if(dir!=LV_DIR_LEFT&&dir!=LV_DIR_RIGHT)return;
  int i=0;while(i<PAGE_COUNT-1&&pages[i]!=lv_scr_act())i++;
  const int order[]={6,0,1,4,3,2,7,8,5,9,10};int pos=0;while(pos<PAGE_COUNT-1&&order[pos]!=i)pos++;int n=order[(pos+(dir==LV_DIR_LEFT?1:PAGE_COUNT-1))%PAGE_COUNT];
  lv_indev_wait_release(in);lv_obj_invalidate(pages[n]);lv_scr_load_anim(pages[n],dir==LV_DIR_LEFT?LV_SCR_LOAD_ANIM_MOVE_LEFT:LV_SCR_LOAD_ANIM_MOVE_RIGHT,240,0,false);
@@ -519,7 +523,7 @@ void instrument_begin(){
  {Preferences p;if(p.begin("keeldepth",true)){uint32_t k=p.getUInt("config",0);p.end();int m=(k>>8)&255,o=int(k&255)-100;if((k&0xffff0000u)==0x4b440000u&&o>=-100&&o<=100&&(m==1||m==2||m==3||m==10)){offsetTenths=o;historyMinutes=m;offsetSet=true;}}}
  buildSpeedDepth();loadPolar();buildPolar();buildExtras();buildV013();
  for(auto p:pages)bubble(p);
- buildControls();buildDepthPanel();buildWardrobe();
+ buildControls();buildDepthPanel();buildWardrobe();aisBuildList();
  lv_scr_load(pages[6]);gatewayBoot();enable_nmea2000();if(!gatewayClient())initSensors();
 }
 void instrument_poll(){
@@ -562,5 +566,6 @@ void instrument_poll(){
   lv_label_set_text(aisMode,!isfinite(lat)?"NO GPS POSITION":isfinite(h)?"HEAD UP":"NORTH UP - NO HEADING");
   ais_display_update(3,lat,lon,c,isfinite(s)?s*KNOTS:NAN,h);
  }
+aisTick(now,lat,lon,c,isfinite(s)?s*KNOTS:NAN);
 uiFrameUs=micros()-frameStart;if(uiFrameUs>uiMaxUs)uiMaxUs=uiFrameUs;
 }

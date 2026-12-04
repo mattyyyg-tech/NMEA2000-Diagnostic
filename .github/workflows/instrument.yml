@@ -1,8 +1,8 @@
-name: Build Marine Instruments V0.14
+name: Build Marine Instruments V0.15
 on:
   workflow_dispatch:
   push:
-    branches: [instruments-v014-compass]
+    branches: [instruments-v015-ais]
     paths:
       - 'instrument/**'
       - '.github/workflows/instrument.yml'
@@ -26,6 +26,8 @@ jobs:
           git -C upstream checkout --detach FETCH_HEAD
       - name: Test real NMEA wind field decoding
         run: g++ -std=c++11 -Wall -Wextra instrument/tests/wind_fields.cpp -o /tmp/wind_fields && /tmp/wind_fields
+      - name: Test AIS relative-motion CPA
+        run: g++ -std=c++11 -Wall -Wextra instrument/tests/ais_cpa.cpp -o /tmp/ais_cpa && /tmp/ais_cpa
       - name: Install compiler
         run: python -m pip install platformio
       - name: Apply four-screen source
@@ -47,12 +49,12 @@ jobs:
           Path('out/SHA256SUMS.txt').write_text(sha+'  instrument-full.bin\n')
           for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
               shutil.copyfile(Path('upstream')/n,Path('out')/n)
-          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.14 (experimental)','version':'0.14','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=014','offset':0}]}]},indent=2))
+          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.15 (experimental)','version':'0.15','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=015','offset':0}]}]},indent=2))
           print('Verified SHA256:',sha)
           PY
           git -C upstream rev-parse HEAD > out/upstream-commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: marine-instruments-v014-compass
+          name: marine-instruments-v015-ais
           path: out/
           if-no-files-found: error

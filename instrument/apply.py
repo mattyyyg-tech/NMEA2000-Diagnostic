@@ -58,3 +58,39 @@ shutil.copy2(Path(__file__).with_name('marine_v013.h'),src/'marine_v013.h')
 shutil.copy2(Path(__file__).with_name('compass_original.h'),src/'compass_original.h')
 
 shutil.copy2(Path(__file__).with_name("WindFields.h"),src/"WindFields.h")
+
+# V0.15: extend the existing AIS storage and plot rather than duplicate target filtering.
+for name in ('MarineAisInfo.h','AisCpa.h','marine_ais_ui.h','marine_ais_store.h'):
+    shutil.copy2(Path(__file__).with_name(name),src/name)
+p=src/'ais_display.cpp'
+s=p.read_text(encoding='utf-8')
+s=replace(s,'#include "ais_display.h"','#include "ais_display.h"\n#include "MarineAisInfo.h"')
+s=replace(s,'// Static shapes (LVGL keeps pointers to these; same for every screen)','#include "marine_ais_store.h"\n// Static shapes (LVGL keeps pointers to these; same for every screen)')
+s=replace(s,'bool due = (a_last_redraw[n] == 0) || since >= 30000;','bool due = (a_last_redraw[n] == 0) || since >= 30000 || range_idx != a_ring_range[n];')
+s=replace(s,'        int visible_count = 0;','        int visible_count = 0;\n        if(n==3){marine_visible_count=0;marine_visible_range=range;marine_plotted_at=now;}')
+s=replace(s,'                    visible_count++;','                    visible_count++;\n                    if(n==3 && marine_visible_count<AIS_MAX_TARGETS){auto& info=marine_visible[marine_visible_count++];marine_fill(info,tg);info.distance=dist_m/1852.0f;info.bearing=brg;}')
+s=replace(s,'float ta = (tg.cog - rot) * DEG_TO_RAD;','float ta = (isfinite(tg.cog)?tg.cog-rot:0) * DEG_TO_RAD;')
+p.write_text(s,encoding='utf-8')
+p=src/'nmea2000_config.cpp'
+s=p.read_text(encoding='utf-8')
+s=replace(s,'#include "ais_display.h"','#include "ais_display.h"\n#include "MarineAisInfo.h"')
+# Never turn missing SOG or COG into a false zero, and keep dynamic metadata by identity.
+s=s.replace('!N2kIsNA(cog)  ? RadToDeg(cog)  : 0.0','!N2kIsNA(cog)  ? RadToDeg(cog)  : NAN')
+s=s.replace('!N2kIsNA(sog)  ? sog * 3600.0 / 1852.0 : 0.0','!N2kIsNA(sog)  ? sog * 3600.0 / 1852.0 : NAN')
+start=s.index('static void handle_ais_class_a_pos(')
+end=s.index('static void handle_ais_class_b_pos(',start)
+block=s[start:end]
+block=replace(block,'ais_n2k_update_position(userID, lat, lon, cog_deg, sog_kn);','{ ais_n2k_update_position(userID, lat, lon, cog_deg, sog_kn); marine_ais_dynamic(userID,1,N2kIsNA(heading)?NAN:RadToDeg(heading),N2kIsNA(rot)?NAN:RadToDeg(rot),uint8_t(navStatus),accuracy,raim); }')
+s=s[:start]+block+s[end:]
+start=s.index('static void handle_ais_class_b_pos(')
+end=s.index('static void handle_ais_class_a_static(',start)
+block=s[start:end]
+block=replace(block,'ais_n2k_update_position(userID, lat, lon, cog_deg, sog_kn);','{ ais_n2k_update_position(userID, lat, lon, cog_deg, sog_kn); marine_ais_dynamic(userID,2,N2kIsNA(heading)?NAN:RadToDeg(heading),NAN,255,accuracy,raim); }')
+s=s[:start]+block+s[end:]
+start=s.index('static void handle_ais_class_a_static(')
+end=s.index('static void handle_ais_class_b_static_a(',start)
+block=s[start:end]
+block=replace(block,'ais_n2k_update_name(userID, name);','ais_n2k_update_name(userID, name);\n        marine_ais_static(userID,1,imoNumber,callsign,destination,vesselType,N2kIsNA(length)?NAN:length,N2kIsNA(beam)?NAN:beam,N2kIsNA(draught)?NAN:draught,N2kIsNA(posRefBow)?NAN:posRefBow,N2kIsNA(posRefStbd)?NAN:posRefStbd,etaDate,N2kIsNA(etaTime)?NAN:etaTime);')
+s=s[:start]+block+s[end:]
+s=replace(s,'if (callsign[0]) ais_n2k_update_name(userID, callsign);','marine_ais_static(userID,2,0,callsign,nullptr,vesselType,N2kIsNA(length)?NAN:length,N2kIsNA(beam)?NAN:beam,NAN,N2kIsNA(posRefBow)?NAN:posRefBow,N2kIsNA(posRefStbd)?NAN:posRefStbd,65535,NAN);')
+p.write_text(s,encoding='utf-8')
