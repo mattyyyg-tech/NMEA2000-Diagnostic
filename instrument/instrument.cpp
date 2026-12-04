@@ -15,10 +15,15 @@
 #include "Display_ST7701.h"
 #include "signalk_config.h"
 #include <Wire.h>
+#include <WiFiUdp.h>
+#include <WebServer.h>
+#include <freertos/queue.h>
+#include <ArduinoJson.h>
 #include <SparkFun_BNO08x_Arduino_Library.h>
 #include <Adafruit_BME280.h>
 #include "CompassSwing.h"
 
+extern void marine_wifi_decode(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const uint8_t* b,int len);
 namespace {
 constexpr float RAD=0.017453292519943295f, KNOTS=1.94384449f;
 constexpr int C=240, W=480;
@@ -106,16 +111,13 @@ void show(int i,float speed,float angle,const char* reason){
   angle=wrap(angle);lv_obj_set_pos(d.needle,C+int(147*sinf(angle*RAD))-14,C-int(147*cosf(angle*RAD))-29);lv_img_set_angle(d.needle,int16_t(lroundf(angle*10))%3600);lv_obj_clear_flag(d.needle,LV_OBJ_FLAG_HIDDEN);
  }else lv_obj_add_flag(d.needle,LV_OBJ_FLAG_HIDDEN);
 }
+void gatewaySettings(lv_event_t*);
+void gatewayBoot();
+void gatewayPoll();
+void gatewayPublish(uint32_t now,const Nav& n,float mag,float aws,float awa,float tws,float twa,float sog);
+bool gatewayClient();
 void closeControls(lv_event_t*){lv_obj_add_flag(controls,LV_OBJ_FLAG_HIDDEN);}
 void controlGesture(lv_event_t*){auto in=lv_indev_get_act();if(in&&lv_indev_get_gesture_dir(in)==LV_DIR_TOP){lv_indev_wait_release(in);closeControls(nullptr);}}
-void wifiChanged(lv_event_t*){
- bool on=lv_obj_has_state(wifiSwitch,LV_STATE_CHECKED);
- if(on){WiFi.mode(WIFI_STA);WiFi.setAutoReconnect(false);}
- else{WiFi.softAPdisconnect(true);WiFi.disconnect(true);WiFi.mode(WIFI_OFF);}
- bool enabled=WiFi.getMode()!=WIFI_OFF;
- if(enabled)lv_obj_add_state(wifiSwitch,LV_STATE_CHECKED);else lv_obj_clear_state(wifiSwitch,LV_STATE_CHECKED);
- lv_label_set_text(wifiStatus,enabled?"ON - radio enabled":"OFF - radio disabled");
-}
 void brightnessChangedEvent(lv_event_t* e){
  brightness=uint8_t(lv_slider_get_value(lv_event_get_target(e)));
  Set_Backlight(brightness);char b[16];snprintf(b,sizeof b,"%u%%",unsigned(brightness));lv_label_set_text(brightnessLabel,b);center(brightnessLabel,241);
@@ -127,9 +129,7 @@ void buildControls(){
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_hex(0x0b141f),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);
  lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
  text(controls,"DISPLAY CONTROLS",&inter_24,240,39);
- text(controls,"Wi-Fi",&inter_24,100,112);
- wifiStatus=text(controls,"OFF - radio disabled",&inter_16,240,158,0xa1b5c9);
- wifiSwitch=lv_switch_create(controls);lv_obj_set_size(wifiSwitch,96,48);lv_obj_set_pos(wifiSwitch,328,88);lv_obj_add_flag(wifiSwitch,LV_OBJ_FLAG_GESTURE_BUBBLE);lv_obj_add_event_cb(wifiSwitch,wifiChanged,LV_EVENT_VALUE_CHANGED,nullptr);
+ auto wifi=lv_btn_create(controls);lv_obj_set_size(wifi,420,78);lv_obj_set_pos(wifi,30,78);lv_obj_add_event_cb(wifi,gatewaySettings,LV_EVENT_CLICKED,nullptr);auto wl=lv_label_create(wifi);lv_label_set_text(wl,"WI-FI GATEWAY / SETUP");lv_obj_set_style_text_font(wl,&inter_24,0);lv_obj_center(wl);
  text(controls,"SCREEN BRIGHTNESS",&inter_24,240,204);
  char b[16];snprintf(b,sizeof b,"%u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_24,240,241);
  auto slider=lv_slider_create(controls);lv_obj_set_size(slider,368,18);lv_obj_set_pos(slider,56,284);lv_slider_set_range(slider,5,100);lv_slider_set_value(slider,brightness,LV_ANIM_OFF);lv_obj_add_event_cb(slider,brightnessChangedEvent,LV_EVENT_VALUE_CHANGED,nullptr);lv_obj_add_flag(slider,LV_OBJ_FLAG_GESTURE_BUBBLE);
@@ -489,6 +489,7 @@ void pollPolar(uint32_t now,const Nav& n,float tws,float twa,float sog,bool moto
  if(lv_scr_act()==pages[5])drawPolar(now,status);
 }
 #include "marine_extra.h"
+#include "marine_gateway.h"
 void gesture(lv_event_t* e){
  auto in=lv_indev_get_act();if(!in)return;
  auto dir=lv_indev_get_gesture_dir(in);if(lv_scr_act()==pages[6]&&dir==LV_DIR_TOP){lv_indev_wait_release(in);openCal(nullptr);return;}if(calPage&&lv_scr_act()==calPage)return;if(dir==LV_DIR_BOTTOM&&controls){lv_indev_wait_release(in);lv_obj_clear_flag(controls,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(controls);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[4]){lv_indev_wait_release(in);openDepth(nullptr);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[5]){lv_indev_wait_release(in);openWardrobe(nullptr);return;}if(dir!=LV_DIR_LEFT&&dir!=LV_DIR_RIGHT)return;
@@ -511,12 +512,14 @@ float trueCog(const Nav& n,uint32_t now){
  return NAN;
 }
 }
+bool marine_wifi_client(){return gatewayClient();}
+void marine_wifi_forward(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const uint8_t* b,int len){gatewayQueue(p,src,dst,pri,b,len);}
 // The Bailey library supplies fully reassembled PGNs to this receive hook.
 // A single snapshot protects paired angles/speeds and timestamps across cores.
 void instrument_receive(uint32_t p,const uint8_t* b,int len){
  portENTER_CRITICAL(&mux);
  if(p==130306&&len>=6&&(b[5]&7)==2){auto w=u16(b+1),a=u16(b+3);store(live.wind,w*.01f,a*.0001f/RAD,0,w<65534&&angleOK(a));}
- else if(p==129284&&len>=34){auto a=u16(b+14);unsigned ref=b[5]&3;store(live.waypoint,a*.0001f/RAD,ref,0,angleOK(a)&&ref<=1&&u32(b+18)<0xfffffffdU);}
+ else if(p==129284&&len>=34){auto a=u16(b+14);unsigned ref=b[5]&3;store(live.waypoint,a*.0001f/RAD,ref,0,angleOK(a)&&ref<=1&&u32(b+20)<0xfffffffdU);}
  else if(p==129283&&len>=2&&((b[1]>>6)&3)==1){live.waypoint.valid=false;}
  else if(p==127250&&len>=8){auto h=u16(b+1);int16_t v=int16_t(u16(b+5));unsigned ref=b[7]&3;store(live.heading,h*.0001f/RAD,ref,v<32766? v*.0001f/RAD:NAN,angleOK(h)&&ref<=1);}
  else if(p==127258&&len>=6){int16_t v=int16_t(u16(b+4));store(live.variation,v*.0001f/RAD,0,0,v<32766);}
@@ -542,16 +545,16 @@ void instrument_begin(){
  buildSpeedDepth();loadPolar();buildPolar();buildExtras();
  for(auto p:pages)bubble(p);
  buildControls();buildDepthPanel();buildWardrobe();
- lv_scr_load(pages[6]);enable_nmea2000();initSensors();
+ lv_scr_load(pages[6]);gatewayBoot();enable_nmea2000();if(!gatewayClient())initSensors();
 }
 void instrument_poll(){
- pollSensors();ais_display_poll();
+ gatewayPoll();if(!gatewayClient())pollSensors();ais_display_poll();
  static uint32_t last=0,lastAnchor=0;
  uint32_t now=millis();if(brightnessDirty&&now-brightnessChanged>=1200){Preferences p;if(p.begin("winddisplay",false)){p.putUChar("brightness",brightness);p.end();}brightnessDirty=false;}if(now-last<150)return;last=now;
  Nav n;bool motor;portENTER_CRITICAL(&mux);n=live;motor=engineRunSeen&&uint32_t(now-lastEngineRun)<10000;portEXIT_CRITICAL(&mux);
  now=millis(); // sample timestamp cannot be newer than snapshot clock
  float h=trueHeading(n,now),c=trueCog(n,now),s=fresh(n.gps,now)?n.gps.b:NAN;
- float mag=magneticHeading(n,now);if(localHeadingValid(now)){mag=imuHeading;float v=variation(n,now);h=isfinite(v)?wrap(mag+v):NAN;}
+ float mag=magneticHeading(n,now);if(localHeadingValid(now)&&swing.phase==CompassSwing::Idle){mag=imuHeading;float v=variation(n,now);h=isfinite(v)?wrap(mag+v):NAN;}
  bool wind=fresh(n.wind,now);float aws=wind?n.wind.a:NAN,awa=wind?n.wind.b:NAN;
  float tws=NAN,twa=NAN;const char* why="";
  if(!wind)why="NO WIND";
@@ -562,6 +565,7 @@ void instrument_poll(){
   float x=aws*cosf((h+awa)*RAD)-gx,y=aws*sinf((h+awa)*RAD)-gy;
   tws=hypotf(x,y);if(tws>=.01f)twa=wrap(atan2f(y,x)/RAD-h);
  }
+ gatewayPublish(now,n,mag,aws,awa,tws,twa,s);
  updateExtras(now,n,mag,aws,awa,tws,twa,s);
  if(lv_scr_act()==pages[0])show(0,aws,awa,wind?"":"NO WIND");
  if(lv_scr_act()==pages[1])show(1,tws,twa,why);

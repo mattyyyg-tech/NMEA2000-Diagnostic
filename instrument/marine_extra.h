@@ -63,7 +63,9 @@ lv_obj_t* extraButton(lv_obj_t* p,const char* t,int y,lv_event_cb_t cb){auto o=l
 void openCal(lv_event_t*){swing.cancel();lv_scr_load(calPage);}
 void closeCal(lv_event_t*){swing.cancel();lv_scr_load(pages[6]);}
 float lastSog=NAN;
+bool gatewayClient();
 void calPress(lv_event_t*){
+ if(gatewayClient()){lv_label_set_text(calStatus,"CALIBRATE ON MASTER UNIT");return;}
  uint32_t now=millis();
  if(swing.phase==CompassSwing::Verify){if(localHeadingValid(now)&&imuQuality==3){bool ok=imu.saveCalibration();swing.cancel();lv_label_set_text(calStatus,ok?"SENSOR SAVE REQUESTED":"SAVE FAILED");}return;}
  if(swing.phase==CompassSwing::Turning)return;
@@ -94,7 +96,7 @@ void updateExtras(uint32_t now,const Nav& n,float mag,float aws,float awa,float 
  if(envSeen&&now-pressureLog>=60000){pressureLog=now;lv_chart_set_next_value(weatherChart,pressureSeries,now-envStamp<5000?int(pressure*10):LV_CHART_POINT_NONE);}
  auto p=lv_scr_act();
  if(p==pages[6]){
- drawRose(0,mag);labelValue(headingLabel,205,"%03.0f°",isfinite(mag)?fmodf(roundf(mag),360):NAN);lv_label_set_text(headingNote,!isfinite(mag)?"HEADING LOST":local?(imuQuality<3?"IMU LOW ACCURACY":"IMU MAGNETIC"):"NETWORK MAGNETIC");center(headingNote,255);
+ drawRose(0,mag);labelValue(headingLabel,205,"%03.0f°",isfinite(mag)?fmodf(roundf(mag),360):NAN);lv_label_set_text(headingNote,!isfinite(mag)?"HEADING LOST":local?(imuQuality<3?"IMU LOW ACCURACY":gatewayClient()?"WI-FI MAGNETIC":"IMU MAGNETIC"):"NETWORK MAGNETIC");center(headingNote,255);
  labelValue(heelLabel,312,"HEEL %+.1f°",att?heel:NAN);
  lv_label_set_text_fmt(awsLabel,isfinite(aws)?"%.1f kn":"--",aws*KNOTS);lv_label_set_text_fmt(twsLabel,isfinite(tws)?"%.1f kn":"--",tws*KNOTS);lv_obj_align(awsLabel,LV_ALIGN_TOP_LEFT,5,30);lv_obj_align(twsLabel,LV_ALIGN_TOP_RIGHT,-5,30);
  float b=fresh(n.waypoint,now)?n.waypoint.a:NAN;if(isfinite(b)&&n.waypoint.b==0){float v=variation(n,now);b=isfinite(v)?wrap(b-v):NAN;}

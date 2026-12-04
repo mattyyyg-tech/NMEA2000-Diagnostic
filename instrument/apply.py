@@ -43,3 +43,12 @@ p=root/'platformio.ini'
 s=p.read_text()
 s=replace(s,'    ttlappalainen/NMEA2000-library@^4.24.1','    ttlappalainen/NMEA2000-library@^4.24.1\n    https://github.com/sparkfun/SparkFun_BNO08x_Arduino_Library.git\n    adafruit/Adafruit BME280 Library@^2.2.4')
 p.write_text(s)
+
+shutil.copy2(Path(__file__).with_name('marine_gateway.h'),src/'marine_gateway.h')
+p=src/'nmea2000_config.cpp'
+s=p.read_text(encoding='utf-8')
+s=replace(s,'extern void instrument_receive(uint32_t p,const uint8_t* b,int len);','extern void instrument_receive(uint32_t p,const uint8_t* b,int len);\nextern bool marine_wifi_client();\nextern void marine_wifi_forward(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const uint8_t* b,int len);')
+s=replace(s,'static void handle_n2k_msg(const tN2kMsg& msg) {\n    instrument_receive(msg.PGN,msg.Data,msg.DataLen);','static void handle_n2k_msg(const tN2kMsg& msg) {\n    if(!marine_wifi_client()) marine_wifi_forward(msg.PGN,msg.Source,msg.Destination,msg.Priority,msg.Data,msg.DataLen);\n    instrument_receive(msg.PGN,msg.Data,msg.DataLen);')
+s=replace(s,'    init_sensor_mutex();\n\n    // WiFi gateway selected','    init_sensor_mutex();\n    if(marine_wifi_client()){n2k_running=true;return;} // WiFi receiver, no CAN driver.\n\n    // WiFi gateway selected')
+s+='\nvoid marine_wifi_decode(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const uint8_t* b,int len){if(!marine_wifi_client()||len<1||len>223)return;tN2kMsg msg;msg.SetPGN(p);msg.Source=src;msg.Destination=dst;msg.Priority=pri;msg.DataLen=len;memcpy(msg.Data,b,len);handle_n2k_msg(msg);}\n'
+p.write_text(s,encoding='utf-8')
