@@ -24,6 +24,8 @@ jobs:
           git -C upstream remote add origin https://github.com/Boatingwiththebaileys/Marine-Displays.git
           git -C upstream fetch --depth 1 origin ec415f3c1cc230891cd7586690fbbd928dca1cc3
           git -C upstream checkout --detach FETCH_HEAD
+      - name: Test real NMEA wind field decoding
+        run: g++ -std=c++11 -Wall -Wextra instrument/tests/wind_fields.cpp -o /tmp/wind_fields && /tmp/wind_fields
       - name: Install compiler
         run: python -m pip install platformio
       - name: Apply four-screen source

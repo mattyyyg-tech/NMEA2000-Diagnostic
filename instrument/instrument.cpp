@@ -22,13 +22,14 @@
 #include <SparkFun_BNO08x_Arduino_Library.h>
 #include <Adafruit_BME280.h>
 #include "CompassSwing.h"
+#include "WindFields.h"
 
 extern void marine_wifi_decode(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const uint8_t* b,int len);
 namespace {
 constexpr float RAD=0.017453292519943295f, KNOTS=1.94384449f;
 constexpr int C=240, W=480;
 struct Sample { float a=NAN,b=NAN,c=NAN; uint32_t at=0; bool valid=false; };
-struct Nav { Sample wind,gps,heading,variation,position,depth,lastGoodDepth,waterSpeed,waypoint; };
+struct Nav { Sample wind,gps,heading,variation,position,depth,lastGoodDepth,waterSpeed,waypoint;uint32_t windPackets=0,apparentPackets=0,windLastAt=0;uint8_t windReference=255; };
 Nav live;
 uint32_t lastEngineRun=0;bool engineRunSeen=false;
 portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
@@ -446,7 +447,7 @@ void drawPolar(uint32_t now,const char* status){
 void pollPolar(uint32_t now,const Nav& n,float tws,float twa,float sog,bool motor){
  float stw=fresh(n.waterSpeed,now)?n.waterSpeed.a:NAN;
  float ww=NAN,wa=NAN;
- if(fresh(n.wind,now)&&isfinite(stw)){
+ if(fresh(n.wind,now)&&isfinite(n.wind.a)&&isfinite(n.wind.b)&&isfinite(stw)){
   float x=n.wind.a*cosf(n.wind.b*RAD)-stw,y=n.wind.a*sinf(n.wind.b*RAD);
   ww=hypotf(x,y);if(ww>=.01f)wa=wrap(atan2f(y,x)/RAD);
  }
@@ -492,7 +493,7 @@ void marine_wifi_forward(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const ui
 // A single snapshot protects paired angles/speeds and timestamps across cores.
 void instrument_receive(uint32_t p,const uint8_t* b,int len){
  portENTER_CRITICAL(&mux);
- if(p==130306&&len>=6&&(b[5]&7)==2){auto w=u16(b+1),a=u16(b+3);store(live.wind,w*.01f,a*.0001f/RAD,0,w<65534&&angleOK(a));}
+ if(p==130306){auto w=decodeWind130306(b,len);live.windPackets++;live.windReference=w.reference;live.windLastAt=millis();if(w.apparent){live.apparentPackets++;store(live.wind,w.speed,w.angle,0,isfinite(w.speed)||isfinite(w.angle));}}
  else if(p==129284&&len>=34){auto a=u16(b+14);unsigned ref=b[5]&3;store(live.waypoint,a*.0001f/RAD,ref,0,angleOK(a)&&ref<=1&&u32(b+20)<0xfffffffdU);}
  else if(p==129283&&len>=2&&((b[1]>>6)&3)==1){live.waypoint.valid=false;}
  else if(p==127250&&len>=8){auto h=u16(b+1);int16_t v=int16_t(u16(b+5));unsigned ref=b[7]&3;store(live.heading,h*.0001f/RAD,ref,v<32766? v*.0001f/RAD:NAN,angleOK(h)&&ref<=1);}
@@ -529,9 +530,10 @@ void instrument_poll(){
  now=millis(); // sample timestamp cannot be newer than snapshot clock
  float h=trueHeading(n,now),c=trueCog(n,now),s=fresh(n.gps,now)?n.gps.b:NAN;
  float mag=magneticHeading(n,now);if(localHeadingValid(now)&&swing.phase==CompassSwing::Idle){mag=imuHeading;float v=variation(n,now);h=isfinite(v)?wrap(mag+v):NAN;}
- bool wind=fresh(n.wind,now);float aws=wind?n.wind.a:NAN,awa=wind?n.wind.b:NAN;
+ bool wind=fresh(n.wind,now);float aws=wind?n.wind.a:NAN,awa=wind?n.wind.b:NAN;bool windPair=isfinite(aws)&&isfinite(awa);
  float tws=NAN,twa=NAN;const char* why="";
- if(!wind)why="NO WIND";
+ if(!windPair)why="NO WIND DATA";
+ else if(isfinite(s)&&s<.05f){tws=aws;twa=awa;} // zero ground speed: relative ground wind equals apparent
  else if(!isfinite(h))why="NO HEADING";
  else if(!isfinite(s)||(!isfinite(c)&&s>=.05f))why="NO GPS COURSE";
  else {
@@ -541,7 +543,7 @@ void instrument_poll(){
  }
  gatewayPublish(now,n,mag,aws,awa,tws,twa,s);
  uint32_t frameStart=micros();updateV013(now,n,mag,aws,awa,tws,twa,s);
- if(lv_scr_act()==pages[0])show(0,aws,displayAwa,wind?"":"NO WIND");
+ if(lv_scr_act()==pages[0])show(0,aws,displayAwa,windPair?"":!isfinite(aws)&&!isfinite(awa)?"NO WIND DATA":!isfinite(aws)?"NO WIND SPEED":"NO WIND ANGLE");
  if(lv_scr_act()==pages[1])show(1,tws,displayTwa,why);
  float lat=fresh(n.position,now)?n.position.a:NAN,lon=fresh(n.position,now)?n.position.b:NAN;
  float depth=fresh(n.depth,now)?n.depth.a:NAN;
