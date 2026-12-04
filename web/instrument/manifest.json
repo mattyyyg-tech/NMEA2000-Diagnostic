@@ -1,13 +1,13 @@
 {
-  "name": "Six-screen Marine Instruments (experimental)",
-  "version": "0.11",
+  "name": "Marine Instruments Wi-Fi Gateway (experimental)",
+  "version": "0.12",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "instrument-full.bin?v=011",
+          "path": "instrument-v0.12-bc741ebde44c.bin",
           "offset": 0
         }
       ]

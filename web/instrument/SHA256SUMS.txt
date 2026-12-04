@@ -1,1 +1,1 @@
-696c4b76fded45774be29f2319a06fc05a981ac617e812f921bbf73ceedf6925  instrument-full.bin
+bc741ebde44c32bb97ece5e8ff4242d00d670f50e9b8ecc9136f7a2e54f323b1  instrument-v0.12-bc741ebde44c.bin
