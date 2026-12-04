@@ -1,7 +1,8 @@
-name: Build and publish four-screen instruments
+name: Build experimental sensor instruments V0.12
 on:
   workflow_dispatch:
   push:
+    branches: [experimental-sensors-v012]
     paths:
       - 'instrument/**'
       - '.github/workflows/instrument.yml'
@@ -44,62 +45,12 @@ jobs:
           Path('out/SHA256SUMS.txt').write_text(sha+'  instrument-full.bin\n')
           for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
               shutil.copyfile(Path('upstream')/n,Path('out')/n)
-          Path('out/manifest.json').write_text(json.dumps({'name':'Six-screen Marine Instruments (experimental)','version':'0.11','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=011','offset':0}]}]},indent=2))
+          Path('out/manifest.json').write_text(json.dumps({'name':'Sensor Marine Instruments V0.12 (experimental)','version':'0.12','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=012','offset':0}]}]},indent=2))
           print('Verified SHA256:',sha)
           PY
           git -C upstream rev-parse HEAD > out/upstream-commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: six-screen-instrument-v011
+          name: sensor-instruments-v012
           path: out/
           if-no-files-found: error
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    concurrency:
-      group: pages
-      cancel-in-progress: false
-    environment:
-      name: github-pages
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 0
-      - name: Confirm build is still current
-        run: git diff --exit-code "$GITHUB_SHA" HEAD -- instrument .github/workflows/instrument.yml
-      - uses: actions/download-artifact@v4
-        with:
-          name: six-screen-instrument-v011
-          path: web/instrument
-      - name: Verify and prepare separate installer
-        run: |
-          cd web/instrument
-          sha256sum -c SHA256SUMS.txt
-          git show "$GITHUB_SHA:instrument/index.html" > index.html
-          cd ../..
-          python - <<'PY'
-          from pathlib import Path
-          p=Path('web/index.html')
-          s=p.read_text()
-          if 'instrument/' not in s:
-              s=s.replace('<h1>NMEA 2000 Diagnostic</h1>','<h1>NMEA 2000 Diagnostic</h1><p><a href="instrument/">Four-screen marine instrument firmware</a></p>')
-          p.write_text(s)
-          PY
-      - name: Commit separate instrument release
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add web/instrument web/index.html
-          if ! git diff --cached --quiet; then
-            git commit -m "Publish six-screen marine instruments V0.11"
-            git push origin HEAD:main
-          fi
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: web
-      - name: Allow uploaded artifact metadata to settle
-        run: sleep 12
-      - uses: actions/deploy-pages@v4
-        id: deployment

@@ -14,16 +14,20 @@
 #include "ais_display.h"
 #include "Display_ST7701.h"
 #include "signalk_config.h"
+#include <Wire.h>
+#include <SparkFun_BNO08x_Arduino_Library.h>
+#include <Adafruit_BME280.h>
+#include "CompassSwing.h"
 
 namespace {
 constexpr float RAD=0.017453292519943295f, KNOTS=1.94384449f;
 constexpr int C=240, W=480;
 struct Sample { float a=NAN,b=NAN,c=NAN; uint32_t at=0; bool valid=false; };
-struct Nav { Sample wind,gps,heading,variation,position,depth,lastGoodDepth,waterSpeed; };
+struct Nav { Sample wind,gps,heading,variation,position,depth,lastGoodDepth,waterSpeed,waypoint; };
 Nav live;
 uint32_t lastEngineRun=0;bool engineRunSeen=false;
 portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
-constexpr int PAGE_COUNT=6;
+constexpr int PAGE_COUNT=10;
 lv_obj_t* pages[PAGE_COUNT]={};
 struct Dial {lv_obj_t* needle=nullptr;lv_obj_t* speed=nullptr;lv_obj_t* note=nullptr;};
 Dial dial[2]; lv_obj_t* aisMode=nullptr;
@@ -91,7 +95,7 @@ void buildDial(int i){
  auto n=lv_canvas_create(p);dial[i].needle=n;
  lv_canvas_set_buffer(n,pointerPixels,28,58,LV_IMG_CF_TRUE_COLOR_CHROMA_KEYED);
  lv_img_set_pivot(n,14,29);lv_obj_clear_flag(n,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_flag(n,LV_OBJ_FLAG_GESTURE_BUBBLE);lv_obj_add_flag(n,LV_OBJ_FLAG_HIDDEN);
- text(p,i==0?"1 / 6":"2 / 6",&inter_16,240,460,0x91a5bd);
+ text(p,i==0?"APPARENT":"GROUND TRUE",&inter_16,240,460,0x91a5bd);
 }
 void center(lv_obj_t* l,int y){lv_obj_update_layout(l);lv_obj_align(l,LV_ALIGN_TOP_LEFT,C-lv_obj_get_width(l)/2,y-lv_obj_get_height(l)/2);}
 void show(int i,float speed,float angle,const char* reason){
@@ -484,9 +488,10 @@ void pollPolar(uint32_t now,const Nav& n,float tws,float twa,float sog,bool moto
    (!isfinite(twa)?"WAITING FOR GPS / HEADING":"RECORDING STABLE SAILING");
  if(lv_scr_act()==pages[5])drawPolar(now,status);
 }
+#include "marine_extra.h"
 void gesture(lv_event_t* e){
  auto in=lv_indev_get_act();if(!in)return;
- auto dir=lv_indev_get_gesture_dir(in);if(dir==LV_DIR_BOTTOM&&controls){lv_indev_wait_release(in);lv_obj_clear_flag(controls,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(controls);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[4]){lv_indev_wait_release(in);openDepth(nullptr);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[5]){lv_indev_wait_release(in);openWardrobe(nullptr);return;}if(dir!=LV_DIR_LEFT&&dir!=LV_DIR_RIGHT)return;
+ auto dir=lv_indev_get_gesture_dir(in);if(lv_scr_act()==pages[6]&&dir==LV_DIR_TOP){lv_indev_wait_release(in);openCal(nullptr);return;}if(calPage&&lv_scr_act()==calPage)return;if(dir==LV_DIR_BOTTOM&&controls){lv_indev_wait_release(in);lv_obj_clear_flag(controls,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(controls);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[4]){lv_indev_wait_release(in);openDepth(nullptr);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[5]){lv_indev_wait_release(in);openWardrobe(nullptr);return;}if(dir!=LV_DIR_LEFT&&dir!=LV_DIR_RIGHT)return;
  int i=0;while(i<PAGE_COUNT-1&&pages[i]!=lv_scr_act())i++;
  int n=(i+(dir==LV_DIR_LEFT?1:PAGE_COUNT-1))%PAGE_COUNT;
  lv_indev_wait_release(in);lv_obj_invalidate(pages[n]);lv_scr_load_anim(pages[n],dir==LV_DIR_LEFT?LV_SCR_LOAD_ANIM_MOVE_LEFT:LV_SCR_LOAD_ANIM_MOVE_RIGHT,240,0,false);
@@ -511,6 +516,8 @@ float trueCog(const Nav& n,uint32_t now){
 void instrument_receive(uint32_t p,const uint8_t* b,int len){
  portENTER_CRITICAL(&mux);
  if(p==130306&&len>=6&&(b[5]&7)==2){auto w=u16(b+1),a=u16(b+3);store(live.wind,w*.01f,a*.0001f/RAD,0,w<65534&&angleOK(a));}
+ else if(p==129284&&len>=34){auto a=u16(b+14);unsigned ref=b[5]&3;store(live.waypoint,a*.0001f/RAD,ref,0,angleOK(a)&&ref<=1&&u32(b+18)<0xfffffffdU);}
+ else if(p==129283&&len>=2&&((b[1]>>6)&3)==1){live.waypoint.valid=false;}
  else if(p==127250&&len>=8){auto h=u16(b+1);int16_t v=int16_t(u16(b+5));unsigned ref=b[7]&3;store(live.heading,h*.0001f/RAD,ref,v<32766? v*.0001f/RAD:NAN,angleOK(h)&&ref<=1);}
  else if(p==127258&&len>=6){int16_t v=int16_t(u16(b+4));store(live.variation,v*.0001f/RAD,0,0,v<32766);}
  else if(p==129026&&len>=6){auto c=u16(b+2),s=u16(b+4);store(live.gps,angleOK(c)?c*.0001f/RAD:NAN,s*.01f,b[1]&3,s<65534);}
@@ -532,18 +539,19 @@ void instrument_begin(){
  anchor_display_create(2);ais_display_create(3);
  aisMode=text(pages[3],"NORTH UP - NO HEADING",&inter_16,240,12,0xffbb45);
  {Preferences p;if(p.begin("keeldepth",true)){uint32_t k=p.getUInt("config",0);p.end();int m=(k>>8)&255,o=int(k&255)-100;if((k&0xffff0000u)==0x4b440000u&&o>=-100&&o<=100&&(m==1||m==2||m==3||m==10)){offsetTenths=o;historyMinutes=m;offsetSet=true;}}}
- buildSpeedDepth();loadPolar();buildPolar();
+ buildSpeedDepth();loadPolar();buildPolar();buildExtras();
  for(auto p:pages)bubble(p);
  buildControls();buildDepthPanel();buildWardrobe();
- lv_scr_load(pages[0]);enable_nmea2000();
+ lv_scr_load(pages[6]);enable_nmea2000();initSensors();
 }
 void instrument_poll(){
- ais_display_poll();
+ pollSensors();ais_display_poll();
  static uint32_t last=0,lastAnchor=0;
  uint32_t now=millis();if(brightnessDirty&&now-brightnessChanged>=1200){Preferences p;if(p.begin("winddisplay",false)){p.putUChar("brightness",brightness);p.end();}brightnessDirty=false;}if(now-last<150)return;last=now;
  Nav n;bool motor;portENTER_CRITICAL(&mux);n=live;motor=engineRunSeen&&uint32_t(now-lastEngineRun)<10000;portEXIT_CRITICAL(&mux);
  now=millis(); // sample timestamp cannot be newer than snapshot clock
  float h=trueHeading(n,now),c=trueCog(n,now),s=fresh(n.gps,now)?n.gps.b:NAN;
+ float mag=magneticHeading(n,now);if(localHeadingValid(now)){mag=imuHeading;float v=variation(n,now);h=isfinite(v)?wrap(mag+v):NAN;}
  bool wind=fresh(n.wind,now);float aws=wind?n.wind.a:NAN,awa=wind?n.wind.b:NAN;
  float tws=NAN,twa=NAN;const char* why="";
  if(!wind)why="NO WIND";
@@ -554,6 +562,7 @@ void instrument_poll(){
   float x=aws*cosf((h+awa)*RAD)-gx,y=aws*sinf((h+awa)*RAD)-gy;
   tws=hypotf(x,y);if(tws>=.01f)twa=wrap(atan2f(y,x)/RAD-h);
  }
+ updateExtras(now,n,mag,aws,awa,tws,twa,s);
  if(lv_scr_act()==pages[0])show(0,aws,awa,wind?"":"NO WIND");
  if(lv_scr_act()==pages[1])show(1,tws,twa,why);
  float lat=fresh(n.position,now)?n.position.a:NAN,lon=fresh(n.position,now)?n.position.b:NAN;

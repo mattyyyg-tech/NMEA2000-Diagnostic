@@ -35,3 +35,11 @@ s=replace(s,'    // ── Redraw canvas','    if (g_state[n].alarm_armed && !ha
 s=replace(s,'snprintf(buf, sizeof(buf), "No GPS");','snprintf(buf, sizeof(buf), g_state[n].alarm_armed ? "GPS LOST - ALARM ARMED" : "No GPS");')
 p.write_text(s,encoding='utf-8')
 print('Four-screen source patched successfully')
+
+# Candidate only: use the existing shared Wire instance, not a second I2C driver.
+shutil.copy2(Path(__file__).with_name('marine_extra.h'),src/'marine_extra.h')
+shutil.copy2(Path(__file__).with_name('CompassSwing.h'),src/'CompassSwing.h')
+p=root/'platformio.ini'
+s=p.read_text()
+s=replace(s,'    ttlappalainen/NMEA2000-library@^4.24.1','    ttlappalainen/NMEA2000-library@^4.24.1\n    https://github.com/sparkfun/SparkFun_BNO08x_Arduino_Library.git\n    adafruit/Adafruit BME280 Library@^2.2.4')
+p.write_text(s)
