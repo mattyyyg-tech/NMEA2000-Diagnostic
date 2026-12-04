@@ -1,0 +1,123 @@
+name: Build and publish Marine Instruments V0.16
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-v016.yml']
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5961279c743efc72a13ab4dcccbac44286c35af1
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch pinned Bailey source
+        run: |
+          git init upstream
+          git -C upstream remote add origin https://github.com/Boatingwiththebaileys/Marine-Displays.git
+          git -C upstream fetch --depth 1 origin ec415f3c1cc230891cd7586690fbbd928dca1cc3
+          git -C upstream checkout --detach FETCH_HEAD
+      - name: Test real NMEA wind field decoding
+        run: g++ -std=c++11 -Wall -Wextra instrument/tests/wind_fields.cpp -o /tmp/wind_fields && /tmp/wind_fields
+      - name: Test AIS relative-motion CPA
+        run: g++ -std=c++11 -Wall -Wextra instrument/tests/ais_cpa.cpp -o /tmp/ais_cpa && /tmp/ais_cpa
+      - name: Test waypoint decoding and north-up transitions
+        run: g++ -std=c++11 -Wall -Wextra instrument/tests/waypoint_rose.cpp -o /tmp/waypoint_rose && /tmp/waypoint_rose
+      - name: Install compiler
+        run: python -m pip install platformio
+      - name: Apply four-screen source
+        run: python instrument/apply.py upstream
+      - name: Compile complete Waveshare firmware
+        working-directory: upstream/ESP32-S3_Square_Display-NMEA
+        run: pio run -e waveshare_square
+      - name: Merge and verify full flash image
+        run: |
+          python upstream/tools/merge_firmware.py upstream/ESP32-S3_Square_Display-NMEA waveshare_square out/instrument-full.bin
+          python - <<'PY'
+          import hashlib,json,shutil
+          from pathlib import Path
+          p=Path('out/instrument-full.bin')
+          b=p.read_bytes()
+          assert 0x100000<len(b)<16*1024*1024
+          assert b[0]==0xe9 and b[0x8000:0x8002]==bytes.fromhex('aa50') and b[0x100000]==0xe9
+          sha=hashlib.sha256(b).hexdigest()
+          Path('out/SHA256SUMS.txt').write_text(sha+'  instrument-full.bin\n')
+          for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
+              shutil.copyfile(Path('upstream')/n,Path('out')/n)
+          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.16 (experimental)','version':'0.16','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=016','offset':0}]}]},indent=2))
+          print('Verified SHA256:',sha)
+          PY
+          git -C upstream rev-parse HEAD > out/upstream-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marine-instruments-v016-north-up
+          path: out/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: marine-instruments-v016-north-up
+          path: out
+      - name: Verify firmware and stage installer
+        run: |
+          (cd out && sha256sum -c SHA256SUMS.txt)
+          python - <<'PY'
+          import hashlib,json,shutil
+          from pathlib import Path
+          p=Path('out/instrument-full.bin')
+          b=p.read_bytes()
+          sha=hashlib.sha256(b).hexdigest()
+          assert 0x100000<len(b)<16*1024*1024
+          assert b[0]==0xe9 and b[0x8000:0x8002]==bytes.fromhex('aa50') and b[0x100000]==0xe9
+          m=json.loads(Path('out/manifest.json').read_text())
+          assert m['version']=='0.16'
+          dest=Path('web/instrument')
+          old=json.loads((dest/'manifest.json').read_text())
+          assert old['version'] in ('0.15','0.16')
+          if old['version']=='0.15':
+              (dest/'manifest-v015.json').write_text(json.dumps(old,indent=2)+'\n')
+          name='instrument-v0.16-'+sha[:12]+'.bin'
+          shutil.copyfile(p,dest/name)
+          m['builds'][0]['parts'][0]['path']=name
+          (dest/'manifest.json').write_text(json.dumps(m,indent=2)+'\n')
+          (dest/'SHA256SUMS.txt').write_text(sha+'  '+name+'\n')
+          for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md','upstream-commit.txt'):
+              shutil.copyfile(Path('out')/n,dest/n)
+          (dest/'release.json').write_text(json.dumps(dict(version='0.16',source_run=int('${{ github.run_id }}'),source_commit='5961279c743efc72a13ab4dcccbac44286c35af1',sha256=sha,hardware_tested=False),indent=2))
+          h=dest/'index.html'; html=h.read_text()
+          if "m.version==='0.16'" not in html:
+              h.write_text(html.replace("m.version==='0.15'?", "m.version==='0.16'?'Automatic north-up / heading-up compass and active waypoint marker, with AIS vessel details. Experimental; physical testing outstanding.':m.version==='0.15'?"))
+          PY
+      - name: Commit verified installer
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/instrument
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish verified Marine Instruments V0.16"
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - uses: actions/deploy-pages@v4
