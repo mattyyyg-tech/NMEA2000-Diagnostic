@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Marine Instruments firmware installer</title>
+<style>
+body{background:#101d2a;color:#eef6ff;font:17px/1.55 system-ui;max-width:680px;margin:32px auto;padding:20px}a{color:#8edaff}section{background:#1b3043;padding:24px;border-radius:16px}[hidden]{display:none!important}.version{font-size:2rem;font-weight:800;margin:.2em 0;color:#fff}button,select{font:inherit}button{font-weight:700;background:#20a4e0;color:#071e2b;border:0;border-radius:8px;padding:12px 20px;cursor:pointer}select{width:100%;padding:12px;border-radius:8px;background:#101d2a;color:#eef6ff;border:1px solid #7894ab}label{display:block;margin:12px 0}small{color:#c0d2e1}.error{color:#ffb9b9}
+</style><script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script></head>
+<body><a href="../">Back to firmware selection</a><h1>Marine Instruments</h1><p>Waveshare ESP32-S3 4-inch Rev 4.0 · 480 × 480</p>
+<section>
+<label for="releaseSelect"><strong>Choose firmware version</strong></label><select id="releaseSelect" disabled><option>Checking releases…</option></select><small>Latest successful release plus four previous versions. Older versions are available for recovery.</small>
+<div class="version" id="version" role="status">Checking…</div><p id="features"></p>
+<p><strong>Experimental firmware. Not independently hardware-verified.</strong> Do not rely on it for navigation, collision avoidance or anchor safety. Disconnect NMEA 2000 and its power before USB testing. Keep a recovery backup. For personal noncommercial use.</p>
+<p id="rollback" hidden>Rolling back can affect stored settings and calibration. Back up settings where possible. Erasing flash removes saved settings.</p>
+<label><input type="checkbox" id="ack" disabled> I have disconnected the network and have a recovery method.</label>
+<p id="flashHost" hidden></p><p id="status" role="status">Verifying release list…</p>
+<p id="downloads" hidden><a id="binary" download>Download firmware binary</a> · <a id="checksum">SHA-256 checksum</a></p>
+<p>Use desktop Chrome or Edge and a USB data cable.</p></section><p><a href="LICENSE.md">Bailey licence and copyright</a> · <a href="THIRD-PARTY-NOTICES.md">Third-party notices</a> · <a href="https://github.com/mattyyyg-tech/NMEA2000-Diagnostic/actions">Build history</a></p>
+<script>
+const $=id=>document.getElementById(id);let releases=[],seq=0,ready=false;
+const stamp=()=>'?check='+Date.now();
+function reset(){ready=false;$('ack').checked=false;$('ack').disabled=true;$('flashHost').hidden=true;$('flashHost').replaceChildren();$('downloads').hidden=true;}
+$('ack').onchange=()=>{$('flashHost').hidden=!(ready&&$('ack').checked)};
+async function json(path){const r=await fetch(path+stamp(),{cache:'no-store'});if(!r.ok)throw Error('Missing '+path);return r.json();}
+async function selectRelease(){
+ const token=++seq;reset();const r=releases.find(e=>e.version===$('releaseSelect').value);if(!r)return;
+ $('version').textContent='V'+r.version;$('features').textContent=r.description;document.title='Marine Instruments V'+r.version;$('rollback').hidden=r===releases[0];
+ $('status').className='';$('status').textContent='Verifying selected version and firmware checksum…';
+ try{
+  const m=await json(r.manifest),p=m.builds?.[0]?.parts?.[0];
+  if(m.version!==r.version||m.builds.length!==1||m.builds[0].chipFamily!=='ESP32-S3'||m.builds[0].parts.length!==1||p.offset!==0||p.path!==r.binary)throw Error('Manifest mismatch');
+  const response=await fetch(r.binary,{cache:'no-cache'});if(!response.ok)throw Error('Binary unavailable');
+  const bytes=await response.arrayBuffer();if(bytes.byteLength!==r.size)throw Error('Binary size mismatch');
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+  if(hash!==r.sha256)throw Error('Checksum mismatch');
+  if(token!==seq)return;
+  const install=document.createElement('esp-web-install-button');install.setAttribute('manifest',r.manifest+stamp());
+  const button=document.createElement('button');button.slot='activate';button.textContent='Connect & Install V'+r.version;install.append(button);$('flashHost').append(install);
+  $('binary').href=r.binary;$('binary').textContent='Download V'+r.version+' firmware';$('checksum').href=r.checksum;$('downloads').hidden=false;ready=true;$('ack').disabled=false;
+  $('status').textContent='V'+r.version+' verified. Tick the safety checkbox to install.';
+ }catch(e){if(token!==seq)return;reset();$('status').className='error';$('status').textContent='Version verification failed: '+e.message+'. Installation disabled. Select another version.';}
+}
+$('releaseSelect').onchange=selectRelease;
+(async()=>{try{
+ const data=await json('releases.json');
+ if(!Array.isArray(data.releases)||data.releases.length<1||data.releases.length>5)throw Error('Invalid release index');
+ releases=data.releases;
+ const seen=new Set();
+ for(const r of releases){
+  if(!/^0\.\d+$/.test(r.version)||seen.has(r.version)||r.manifest!=='manifest-v'+r.version.replace('.','')+'.json'||!/^instrument-v0\.\d+-[a-f0-9]{12}\.bin$/.test(r.binary)||r.binary!=='instrument-v'+r.version+'-'+r.sha256.slice(0,12)+'.bin'||!/^([a-f0-9]{64})$/.test(r.sha256)||r.checksum!=='SHA256-v'+r.version.replace('.','')+'.txt'||!Number.isSafeInteger(r.size)||r.size<=1048576||r.size>=16777216)throw Error('Invalid release record');seen.add(r.version);
+ }
+ if(data.latest!==releases[0].version||releases.some((r,i)=>i&&Number(r.version.split('.')[1])>=Number(releases[i-1].version.split('.')[1])))throw Error('Release order mismatch');
+ $('releaseSelect').replaceChildren(...releases.map((r,i)=>{const o=document.createElement('option');o.value=r.version;o.textContent='V'+r.version+(i===0?' — Latest release':' — Previous release');return o}));
+ $('releaseSelect').disabled=false;await selectRelease();
+}catch(e){reset();$('version').textContent='Unavailable';$('status').className='error';$('status').textContent='Could not verify release index: '+e.message+'. Installation disabled.';}})();
+</script></body></html>
