@@ -1,1 +1,1 @@
-V0.12 experimental build candidate. Compile only; do not replace the verified V0.11 installer. Hardware validation is required.
+V0.12 Wi-Fi gateway candidate supersedes the sensor-only candidate. Compile only; preserve the known-good V0.11 installer until the replacement is verified. Hardware validation required.
