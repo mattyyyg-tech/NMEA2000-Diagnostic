@@ -1,0 +1,71 @@
+// Main compass drawing follows the approved 480x480 V0.13 browser prototype.
+// Single RGB565 canvas for geometry; LVGL labels only for supported text glyphs.
+// Canvas geometry is independent of LVGL line widget layout and point clipping.
+struct CP {float x,y;};
+lv_color_t* compassPixels=nullptr;lv_obj_t* compassCanvas=nullptr;
+lv_obj_t *compassNums[12]={},*compassHeelNums[7]={},*compassHeelDir=nullptr,*compassHeading=nullptr,*compassRef=nullptr,*compassHeelValue=nullptr,*compassAws=nullptr,*compassTws=nullptr;
+constexpr uint32_t CB=0x080a0c,CF=0xffffff,CL=0x53616e,CM=0xaab8c5,CR=0xff4a52,CG=0x55e47d,CA=0x42b4ff,CY=0xffdf27;
+CP cp(float a,float r){return {240+r*sinf(a*RAD),208-r*cosf(a*RAD)};}
+CP hp(float a){return {240+a*3.82f,443-.017f*a*a};}
+void cPixel(int x,int y,lv_color_t c){if(x>=0&&x<480&&y>=0&&y<480)compassPixels[y*480+x]=c;}
+void cDisk(CP p,float r,lv_color_t c){int x0=floorf(p.x-r),x1=ceilf(p.x+r),y0=floorf(p.y-r),y1=ceilf(p.y+r);for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){float dx=x-p.x,dy=y-p.y;if(dx*dx+dy*dy<=r*r)cPixel(x,y,c);}}
+void cLine(CP a,CP b,float width,lv_color_t c){float dx=b.x-a.x,dy=b.y-a.y;int n=fmaxf(1,ceilf(hypotf(dx,dy)));for(int i=0;i<=n;i++){float t=float(i)/n;cDisk({a.x+dx*t,a.y+dy*t},width*.5f,c);}}
+void cRing(CP p,float r,float w,lv_color_t c){float lo=(r-w*.5f)*(r-w*.5f),hi=(r+w*.5f)*(r+w*.5f);int x0=floorf(p.x-r-w),x1=ceilf(p.x+r+w),y0=floorf(p.y-r-w),y1=ceilf(p.y+r+w);for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){float dx=x-p.x,dy=y-p.y,d=dx*dx+dy*dy;if(d>=lo&&d<=hi)cPixel(x,y,c);}}
+float cCross(CP a,CP b,CP p){return (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x);}
+void cTriangle(CP a,CP b,CP d,lv_color_t col){int x0=floorf(fminf(a.x,fminf(b.x,d.x))),x1=ceilf(fmaxf(a.x,fmaxf(b.x,d.x))),y0=floorf(fminf(a.y,fminf(b.y,d.y))),y1=ceilf(fmaxf(a.y,fmaxf(b.y,d.y)));for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){CP p{float(x),float(y)};float f=cCross(a,b,p),g=cCross(b,d,p),h=cCross(d,a,p);if((f>=0&&g>=0&&h>=0)||(f<=0&&g<=0&&h<=0))cPixel(x,y,col);}}
+void cArrow(float a,float r,bool open,lv_color_t color,lv_color_t bg){CP tip=cp(a,r-33),l=cp(a-4.4f,r),q=cp(a+4.4f,r);cTriangle(tip,l,q,open?bg:color);if(open){cLine(tip,l,4,color);cLine(l,q,4,color);cLine(q,tip,4,color);}}
+lv_obj_t* cLabel(lv_obj_t* p,const char* s,const lv_font_t* f,int x,int y,uint32_t col,bool backing=false){auto o=text(p,s,f,x,y,col);if(backing){lv_obj_set_style_bg_opa(o,LV_OPA_COVER,0);lv_obj_set_style_bg_color(o,lv_color_hex(CB),0);}return o;}
+void cPosition(lv_obj_t* o,CP p){lv_obj_update_layout(o);lv_obj_set_pos(o,int(p.x)-lv_obj_get_width(o)/2,int(p.y)-lv_obj_get_height(o)/2);}
+void cText(lv_obj_t* o,const char* s,CP p,uint32_t col){lv_label_set_text(o,s);lv_obj_set_style_text_color(o,lv_color_hex(tint(col)),0);cPosition(o,p);}
+void buildMainCompass(lv_obj_t* p){
+ lv_obj_set_style_bg_color(p,lv_color_hex(CB),0);
+ compassPixels=(lv_color_t*)heap_caps_malloc(480*480*sizeof(lv_color_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+ if(compassPixels){compassCanvas=lv_canvas_create(p);lv_canvas_set_buffer(compassCanvas,compassPixels,480,480,LV_IMG_CF_TRUE_COLOR);lv_obj_set_pos(compassCanvas,0,0);lv_obj_clear_flag(compassCanvas,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_flag(compassCanvas,LV_OBJ_FLAG_GESTURE_BUBBLE);lv_canvas_fill_bg(compassCanvas,lv_color_hex(CB),LV_OPA_COVER);}
+ for(int i=0;i<12;i++)compassNums[i]=cLabel(p,"--",i%3==0?&inter_48:&inter_24,240,208,CF,true);
+ for(int i=0;i<7;i++){char b[8];snprintf(b,sizeof b,"%d",abs(i-3)*15);auto q=hp((i-3)*15);compassHeelNums[i]=cLabel(p,b,&inter_16,q.x,q.y+28,CF);}
+ // The two corner panels must cover any dial graphics beneath them.
+ auto left=shape(p,104,67,CB,false);lv_obj_set_pos(left,0,0);auto right=shape(p,104,67,CB,false);lv_obj_set_pos(right,376,0);
+ auto l=cLabel(p,"APPARENT",&inter_16,48,12,CA);lv_obj_align(l,LV_ALIGN_TOP_LEFT,7,2);
+ l=cLabel(p,"TRUE WIND",&inter_16,430,12,CG);lv_obj_align(l,LV_ALIGN_TOP_RIGHT,-7,2);
+ compassAws=cLabel(p,"--",&inter_48,50,38,CA);compassTws=cLabel(p,"--",&inter_48,430,38,CG);
+ l=cLabel(p,"kn",&inter_16,14,61,CA);lv_obj_align(l,LV_ALIGN_TOP_LEFT,7,51);l=cLabel(p,"kn",&inter_16,466,61,CG);lv_obj_align(l,LV_ALIGN_TOP_RIGHT,-7,51);
+ compassHeading=cLabel(p,"--",&inter_96,240,217,CF);
+ compassRef=cLabel(p,"HEADING LOST",&inter_16,240,270,CR);
+ cLabel(p,"HEEL",&inter_16,240,292,CM);
+ compassHeelValue=cLabel(p,"--",&inter_48,240,318,CF);
+ compassHeelDir=cLabel(p,"IMU LOST",&inter_16,240,352,CR);
+}
+void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,float tws,float twa,bool att){
+ bool magnetic=isfinite(mag);float h=mag;
+ // If the network supplies a real true heading but no magnetic variation, show TRUE explicitly.
+ // Never substitute GPS COG or last-known heading for a current compass heading.
+ if(!magnetic&&fresh(n.heading,now)&&n.heading.b==0&&isfinite(n.heading.a))h=n.heading.a;
+ bool haveHeading=isfinite(h),haveHeel=att&&isfinite(displayHeel);
+ float bearing=fresh(n.waypoint,now)?n.waypoint.a:NAN;
+ if(isfinite(bearing)&&haveHeading){float v=variation(n,now);if(magnetic&&n.waypoint.b==0)bearing=isfinite(v)?wrap(bearing-v):NAN;else if(!magnetic&&n.waypoint.b==1)bearing=isfinite(v)?wrap(bearing+v):NAN;}
+ if(compassPixels){
+  lv_color_t bg=lv_color_hex(tint(CB)),fg=lv_color_hex(tint(CF)),mut=lv_color_hex(tint(CL)),red=lv_color_hex(tint(CR)),green=lv_color_hex(tint(CG)),blue=lv_color_hex(tint(CA)),yellow=lv_color_hex(tint(CY));
+  for(int i=0;i<480*480;i++)compassPixels[i]=bg;
+  if(isfinite(awa)&&isfinite(aws))for(int r=131;r<=181;r+=8)for(int j=0;j<=14;j++)cDisk(cp(awa-noGo+2.f*noGo*j/14,r),1.9f,red);
+  cRing({240,208},203,2,mut);
+  for(int i=0;i<72;i++){float a=i*5-(haveHeading?h:0);cLine(cp(a,i%6==0?185:i%2==0?191:196),cp(a,202),i%6==0?3:1.5f,haveHeading?fg:mut);}
+  cTriangle({240,1},{229,19},{251,19},fg);
+  if(isfinite(awa)&&isfinite(aws))cArrow(awa,210,false,blue,bg);
+  if(isfinite(twa)&&isfinite(tws))cArrow(twa,225,true,green,bg);
+  if(haveHeading&&isfinite(bearing)){auto q=cp(bearing-h,194);cDisk(q,11,bg);cDisk(q,9,yellow);}
+  for(int i=-45;i<45;i++)cLine(hp(i),hp(i+1),14,mut);
+  for(int i=-45;i<45;i++)cLine(hp(i),hp(i+1),9,lv_color_hex(tint(0x17232c)));
+  for(int a=-45;a<=45;a+=5){CP q=hp(a);cLine({q.x,q.y+9},{q.x,q.y+(a%15==0?19.f:14.f)},2,a<0?red:a>0?green:fg);}
+  if(haveHeel){CP q=hp(fmaxf(-45,fminf(45,displayHeel)));cDisk(q,12,mut);cDisk(q,10,fg);cDisk({q.x-3,q.y-3},4,lv_color_hex(tint(CM)));}
+  lv_obj_invalidate(compassCanvas);
+ }
+ static const char* names[]={"N","30","60","E","120","150","S","210","240","W","300","330"};
+ char b[32];
+ for(int i=0;i<12;i++){auto o=compassNums[i];float a=i*30-(haveHeading?h:0);if(haveHeading)snprintf(b,sizeof b,"%s",names[i]);else snprintf(b,sizeof b,"%d",i*30);lv_obj_set_style_text_font(o,haveHeading&&i%3==0?&inter_48:&inter_24,0);lv_obj_set_style_bg_color(o,lv_color_hex(tint(CB)),0);cText(o,b,cp(a,164),haveHeading?(i==0?CR:CF):CM);hide(o,distanceMode&&i%3);}
+ if(isfinite(aws))snprintf(b,sizeof b,"%.1f",aws*KNOTS);else strcpy(b,"--");lv_label_set_text(compassAws,b);lv_obj_align(compassAws,LV_ALIGN_TOP_LEFT,7,15);
+ if(isfinite(tws))snprintf(b,sizeof b,"%.1f",tws*KNOTS);else strcpy(b,"--");lv_label_set_text(compassTws,b);lv_obj_align(compassTws,LV_ALIGN_TOP_RIGHT,-7,15);
+ if(haveHeading)snprintf(b,sizeof b,"%03d°",int(lroundf(wrap(h)))%360);else strcpy(b,"--");cText(compassHeading,b,{240,217},CF);
+ cText(compassRef,haveHeading?(magnetic?"MAGNETIC":"TRUE"):"HEADING LOST / RELATIVE SCALE",{240,270},haveHeading?CM:CR);
+ if(haveHeel)snprintf(b,sizeof b,"%.1f°",fabsf(displayHeel));else strcpy(b,"--");cText(compassHeelValue,b,{240,318},CF);
+ cText(compassHeelDir,haveHeel?(displayHeel<-.1f?"PORT":displayHeel>.1f?"STARBOARD":"LEVEL"):"IMU LOST",{240,352},haveHeel?CM:CR);
+}

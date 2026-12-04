@@ -94,13 +94,13 @@ void saveDisplay(){Preferences p;if(p.begin("v013display",false)){p.putUChar("pa
 void selectPalette(lv_event_t* e){paletteMode=lv_dropdown_get_selected(lv_event_get_target(e));recolor();saveDisplay();}
 void selectDistance(lv_event_t* e){distanceMode=lv_obj_has_state(lv_event_get_target(e),LV_STATE_CHECKED);saveDisplay();}
 lv_obj_t *dampText=nullptr,*noGoText=nullptr;
-void dampingChange(lv_event_t* e){dampingTenths=lv_slider_get_value(lv_event_get_target(e));lv_label_set_text_fmt(dampText,"DAMPING %.1f s",dampingTenths*.1f);saveDisplay();}
+void dampingChange(lv_event_t* e){dampingTenths=lv_slider_get_value(lv_event_get_target(e));char b[32];snprintf(b,sizeof b,"DAMPING %.1f s",dampingTenths*.1f);lv_label_set_text(dampText,b);saveDisplay();}
 void noGoChange(lv_event_t* e){noGo=lv_slider_get_value(lv_event_get_target(e));lv_label_set_text_fmt(noGoText,"NO-GO ±%d°",noGo);saveDisplay();}
 void mountChange(lv_event_t* e){mountYaw=lv_dropdown_get_selected(lv_event_get_target(e));saveDisplay();}
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY SETTINGS · V0.13",&inter_24,240,24);
+ text(controls,"DISPLAY SETTINGS · V0.14",&inter_24,240,24);
  text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
  char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);

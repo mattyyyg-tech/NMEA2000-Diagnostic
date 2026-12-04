@@ -54,3 +54,5 @@ s+='\nvoid marine_wifi_decode(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,con
 p.write_text(s,encoding='utf-8')
 
 shutil.copy2(Path(__file__).with_name('marine_v013.h'),src/'marine_v013.h')
+
+shutil.copy2(Path(__file__).with_name('compass_original.h'),src/'compass_original.h')
