@@ -57,15 +57,35 @@ public class MainActivity extends Activity {
  centered(c,!fresh?"NO DATA":!Double.isFinite(speed)&&!Double.isFinite(angle)?"NO WIND DATA":!Double.isFinite(speed)?"NO WIND SPEED":!Double.isFinite(angle)?"NO WIND ANGLE":"",240,368,16,0xffffbb45);
  if(Double.isFinite(a)){double t=Math.toRadians(a);float si=(float)Math.sin(t),co=(float)Math.cos(t),x=240+212*si,y=240-212*co;Path arrow=new Path();arrow.moveTo(x-21*si,y+21*co);arrow.lineTo(x+20*si-15*co,y-20*co-15*si);arrow.lineTo(x+20*si+15*co,y-20*co+15*si);arrow.close();p.setColor(page==0?0xff42b4ff:0xff55e47d);p.setStyle(page==0?Paint.Style.FILL:Paint.Style.STROKE);p.setStrokeWidth(3);c.drawPath(arrow,p);p.setStyle(Paint.Style.FILL);}
  }
- void ring(Canvas c,boolean wind,double angle){float x=240,y=245,r=201;p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(5);p.setColor(0xff8999a8);c.drawCircle(x,y,r,p);p.setStyle(Paint.Style.FILL);
- for(int i=0;i<360;i+=10){double a=Math.toRadians(i);float si=(float)Math.sin(a),co=(float)Math.cos(a);int col=wind?(i<180?0xff43c986:0xffe35a55):Color.WHITE;float inner=i%30==0?177:190;line(c,x+si*inner,y-co*inner,x+si*r,y-co*r,col, i%30==0?3:1);if(i%30==0){String s=wind?Integer.toString(i>180?360-i:i):Integer.toString(i);txt(c,s,x+si*155,y-co*155+7,20,Color.WHITE);}}
- if(Double.isFinite(angle)){double a=Math.toRadians(angle);float si=(float)Math.sin(a),co=(float)Math.cos(a);line(c,x+si*95,y-co*95,x+si*178,y-co*178,0xffffd530,8);}}
- @Override protected void onDraw(Canvas c){super.onDraw(c);c.drawColor(Color.BLACK);frame=data;fresh=received>0&&android.os.SystemClock.elapsedRealtime()-received<5000;float scale=Math.min(getWidth(),getHeight())/480f;c.save();c.translate((getWidth()-480*scale)/2,(getHeight()-480*scale)/2);c.scale(scale,scale);sampleDepth();if(page>=2&&page!=3)txt(c,names[page],240,29,23,Color.WHITE);
+ float cx(double a,double r){return 240+(float)(r*Math.sin(Math.toRadians(a)));}
+ float cy(double a,double r){return 208-(float)(r*Math.cos(Math.toRadians(a)));}
+ void triangle(Canvas c,float x,float y,float x1,float y1,float x2,float y2,int color,boolean open){Path q=new Path();q.moveTo(x,y);q.lineTo(x1,y1);q.lineTo(x2,y2);q.close();p.setStyle(Paint.Style.FILL);p.setColor(open?0xff080a0c:color);c.drawPath(q,p);if(open){p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(4);p.setColor(color);c.drawPath(q,p);p.setStyle(Paint.Style.FILL);}}
+ void compassArrow(Canvas c,double a,int r,int color,boolean open){if(Double.isFinite(a))triangle(c,cx(a,r-33),cy(a,r-33),cx(a-4.4,r),cy(a-4.4,r),cx(a+4.4,r),cy(a+4.4,r),color,open);}
+ float hx(double a){return 240+(float)(a*3.82);}
+ float hy(double a){return 443-(float)(.017*a*a);}
+ void corner(Canvas c,String value,boolean left,int color){float x=left?4:476;for(int size:new int[]{72,48,36,32,28,24,16}){p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setTextSize(size);float w=p.measureText(value),h=p.descent()-p.ascent(),edge=left?x+w:x-w;float dx=Math.abs(edge-240),dy=Math.max(0,208-(20+h+20));if(dx*dx+dy*dy>207*207||size==16){centered(c,value,left?x+w/2:x-w/2,20+h/2,size,color);centered(c,"kn",left?14:466,20+h+10,16,color);break;}}}
+ void compass(Canvas c){int bg=0xff080a0c,mut=0xffaab8c5,red=0xffff4a52,green=0xff55e47d,blue=0xff42b4ff;double h=val("heading_deg"),awa=val("awa_deg"),twa=val("twa_deg"),heel=val("heel_deg");boolean ok=Double.isFinite(h);double rot=ok?h:0;
+ p.setStyle(Paint.Style.FILL);p.setColor(bg);c.drawRect(0,0,480,480,p);
+ if(Double.isFinite(awa)){p.setColor(red);for(int r=131;r<=181;r+=8)for(int j=0;j<=14;j++){double a=awa-35+70.0*j/14;c.drawCircle(cx(a,r),cy(a,r),1.9f,p);}}
+ p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(0xff53616e);c.drawCircle(240,208,203,p);p.setStyle(Paint.Style.FILL);
+ for(int i=0;i<72;i++){double a=i*5-rot;int r=i%6==0?185:i%2==0?191:196;line(c,cx(a,r),cy(a,r),cx(a,202),cy(a,202),Color.WHITE,i%6==0?3:1.5f);}
+ if(ok)triangle(c,240,1,229,19,251,19,Color.WHITE,false);
+ compassArrow(c,awa,210,blue,false);compassArrow(c,twa,225,green,true);
+ double wp=val("waypoint_bearing_deg");if(ok&&Double.isFinite(wp)&&"magnetic".equals(frame.optString("waypoint_reference"))){double a=wp-h;p.setColor(bg);c.drawCircle(cx(a,194),cy(a,194),11,p);p.setColor(0xffffdf27);c.drawCircle(cx(a,194),cy(a,194),9,p);centered(c,String.format(Locale.US,"WP %03d° M",Math.floorMod(Math.round(wp),360)),240,110,16,0xffffdf27);}else if(Double.isFinite(wp))centered(c,"WP: REFERENCE UNAVAILABLE",240,110,16,0xffffdf27);
+ String[] labels={"N","30","60","E","120","150","S","210","240","W","300","330"};for(int i=0;i<12;i++)centered(c,labels[i],cx(i*30-rot,164),cy(i*30-rot,164),i%3==0?48:24,i==0?red:Color.WHITE);
+ centered(c,"APPARENT",48,12,16,blue);centered(c,"TRUE WIND",430,12,16,green);corner(c,fmt(val("aws_m_s")*1.94384449,1),true,blue);corner(c,fmt(val("tws_m_s")*1.94384449,1),false,green);
+ centered(c,ok?String.format(Locale.US,"%03d°",Math.floorMod(Math.round(h),360)):"--",240,217,96,Color.WHITE);centered(c,ok?"MAGNETIC":"NORTH UP - MAGNETIC",240,270,16,mut);if(!ok)centered(c,fresh?"ARROWS REL TO BOW":"NO LIVE DATA",240,137,16,mut);
+ centered(c,"HEEL",240,292,16,mut);centered(c,Double.isFinite(heel)?fmt(Math.abs(heel),1)+"°":"--",240,318,48,Color.WHITE);centered(c,Double.isFinite(heel)?heel<-.1?"PORT":heel>.1?"STARBOARD":"LEVEL":"IMU LOST",240,352,16,Double.isFinite(heel)?mut:red);
+ for(int i=-45;i<45;i++)line(c,hx(i),hy(i),hx(i+1),hy(i+1),0xff53616e,14);for(int i=-45;i<45;i++)line(c,hx(i),hy(i),hx(i+1),hy(i+1),0xff17232c,9);
+ for(int i=-45;i<=45;i+=5){line(c,hx(i),hy(i)+9,hx(i),hy(i)+(i%15==0?19:14),i<0?red:i>0?green:Color.WHITE,2);if(i%15==0)centered(c,Integer.toString(Math.abs(i)),hx(i),hy(i)+28,16,Color.WHITE);}
+ if(Double.isFinite(heel)){double v=Math.max(-45,Math.min(45,heel));p.setColor(0xff53616e);c.drawCircle(hx(v),hy(v),12,p);p.setColor(Color.WHITE);c.drawCircle(hx(v),hy(v),10,p);}
+ }
+ @Override protected void onDraw(Canvas c){super.onDraw(c);c.drawColor(Color.BLACK);frame=data;fresh=received>0&&android.os.SystemClock.elapsedRealtime()-received<5000;float scale=Math.min(getWidth(),getHeight())/480f;c.save();c.translate((getWidth()-480*scale)/2,(getHeight()-480*scale)/2);c.scale(scale,scale);sampleDepth();if(page==4)txt(c,names[page],240,29,23,Color.WHITE);
  if(page<2){String prefix=page==0?"a":"t";wind(c,val(prefix+"wa_deg"),val(prefix+"ws_m_s"));}
- else if(page==2){double h=val("heading_deg");ring(c,false,h);txt(c,fmt(h,0)+"°",240,265,72,Color.WHITE);txt(c,"MAGNETIC",240,300,22,Color.WHITE);}
+ else if(page==2){compass(c);}
  else if(page==3){depth(c);}
  else {txt(c,fmt(val("pressure_hpa"),1)+" hPa",240,135,52,Color.WHITE);txt(c,fmt(val("temperature_c"),1)+" °C",240,245,52,Color.WHITE);txt(c,fmt(val("humidity_pct"),0)+" % RH",240,355,52,Color.WHITE);}
- if(page>=2&&page!=3)txt(c,fresh?"LIVE • SWIPE":"NO LIVE DATA • CONNECT TO MARINE WI-FI",240,473, fresh?16:17,fresh?0xff43c986:0xffffd530);c.restore();if(running)postInvalidateDelayed(200);}
+ if(page==4)txt(c,fresh?"LIVE • SWIPE":"NO LIVE DATA • CONNECT TO MARINE WI-FI",240,473, fresh?16:17,fresh?0xff43c986:0xffffd530);c.restore();if(running)postInvalidateDelayed(200);}
  @Override public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()==0){down=e.getX();downY=e.getY();return true;}if(e.getAction()==1){float dx=e.getX()-down;if(page==3&&downY-e.getY()>50&&Math.abs(dx)<50){depthSettings();return true;}if(Math.abs(dx)>30){page=(page+(dx<0?1:4))%5;invalidate();}return true;}return true;}
  }
 }
