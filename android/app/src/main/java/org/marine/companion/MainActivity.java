@@ -12,15 +12,15 @@ import java.util.Locale;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
- volatile JSONObject data=new JSONObject(); volatile long received=0; volatile boolean running=true;
+ volatile JSONObject data=new JSONObject(); volatile long received=0; long lastUptime=-1; volatile boolean running=true;
  ScheduledExecutorService worker; Gauge gauge;
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(5894);gauge=new Gauge(this);setContentView(gauge);worker=Executors.newSingleThreadScheduledExecutor();worker.scheduleWithFixedDelay(this::poll,0,200,TimeUnit.MILLISECONDS);}
  void poll(){HttpURLConnection c=null;try{
  ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);Network wifi=null;
  for(Network n:cm.getAllNetworks()){NetworkCapabilities cap=cm.getNetworkCapabilities(n);if(cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)){wifi=n;break;}}
  if(wifi==null)return;
- c=(HttpURLConnection)wifi.openConnection(new URL("http://192.168.4.1/data.json"));c.setConnectTimeout(1000);c.setReadTimeout(1000);c.setUseCaches(false);
- try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[1024];int k;while((k=in.read(buf))!=-1){out.write(buf,0,k);if(out.size()>16384)throw new IOException("payload");}JSONObject j=new JSONObject(out.toString("UTF-8"));if("marine-instruments-1".equals(j.optString("protocol"))){data=j;received=android.os.SystemClock.elapsedRealtime();}}
+ c=(HttpURLConnection)wifi.openConnection(new URL("http://192.168.4.1/data.json"));c.setConnectTimeout(1000);c.setReadTimeout(1000);c.setUseCaches(false);c.setInstanceFollowRedirects(false);
+ try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[1024];int k;while((k=in.read(buf))!=-1){out.write(buf,0,k);if(out.size()>16384)throw new IOException("payload");}JSONObject j=new JSONObject(out.toString("UTF-8"));if("marine-instruments-1".equals(j.optString("protocol"))){long uptime=j.optLong("uptime_ms",-1);if(uptime>=0 && uptime!=lastUptime){lastUptime=uptime;data=j;received=android.os.SystemClock.elapsedRealtime();}}}
  }catch(Exception ignored){}finally{if(c!=null)c.disconnect();}}
  @Override protected void onDestroy(){running=false;if(worker!=null)worker.shutdownNow();super.onDestroy();}
  class Gauge extends View {
