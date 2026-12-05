@@ -24,9 +24,22 @@ public class MainActivity extends Activity {
  }catch(Exception ignored){}finally{if(c!=null)c.disconnect();}}
  @Override protected void onDestroy(){running=false;if(worker!=null)worker.shutdownNow();super.onDestroy();}
  class Gauge extends View {
- Paint p=new Paint(3); int page=0; float down; JSONObject frame; boolean fresh;
+ Paint p=new Paint(3); int page=0; float down,downY; JSONObject frame; boolean fresh;
  String[] names={"APPARENT WIND","TRUE WIND","COMPASS","SPEED / DEPTH","ENVIRONMENT"};
- Gauge(Context c){super(c);}
+ final double[] history=new double[180]; int historyIndex=0,historyCount=0; long lastDepthSample=0; double keelOffset=Double.NaN;
+ Gauge(Context c){super(c);keelOffset=Double.longBitsToDouble(getPreferences(0).getLong("keelOffset",Double.doubleToLongBits(Double.NaN)));}
+ void depthSettings(){android.widget.EditText e=new android.widget.EditText(MainActivity.this);e.setInputType(8194|4096);if(Double.isFinite(keelOffset))e.setText(Double.toString(keelOffset));new android.app.AlertDialog.Builder(MainActivity.this).setTitle("Transducer to keel offset (m)").setMessage("Negative if keel is below sensor. Clearance = raw depth + offset.").setView(e).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{try{double v=Double.parseDouble(e.getText().toString());if(!Double.isFinite(v)||Math.abs(v)>10)throw new IllegalArgumentException();keelOffset=v;getPreferences(0).edit().putLong("keelOffset",Double.doubleToLongBits(v)).apply();historyCount=0;}catch(Exception ex){android.widget.Toast.makeText(MainActivity.this,"Enter an offset between -10 and 10 m",0).show();}}).show();}
+ void sampleDepth(){long now=android.os.SystemClock.elapsedRealtime();if(now-lastDepthSample<1000)return;lastDepthSample=now;history[historyIndex]=val("depth_transducer_m");historyIndex=(historyIndex+1)%history.length;historyCount=Math.min(history.length,historyCount+1);}
+ void depth(Canvas c){int cyan=0xff00cfe8,muted=0xffa1b5c9;p.setStyle(Paint.Style.FILL);p.setColor(0xff050d16);c.drawRect(0,0,480,480,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(cyan);c.drawRoundRect(1,1,479,479,8,8,p);p.setStyle(Paint.Style.FILL);
+ double sog=val("sog_m_s")*1.94384449,raw=val("depth_transducer_m"),clearance=raw+keelOffset;
+ centered(c,"SPEED OVER GROUND",240,25,24,Color.WHITE);centered(c,fmt(sog,1),240,91,72,Color.WHITE);centered(c,"GPS / kn",240,139,16,muted);
+ p.setColor(0xff153448);c.drawRect(40,169,440,183,p);if(Double.isFinite(sog)){p.setColor(0xff00d7f0);c.drawRect(40,169,40+400*(float)Math.max(0,Math.min(1,sog/12)),183,p);}for(int i=0;i<=6;i++)centered(c,Integer.toString(i*2),40+i*400/6,154,16,muted);
+ line(c,4,200,476,200,cyan,2);centered(c,"DEPTH BELOW KEEL",240,223,24,Color.WHITE);centered(c,fmt(clearance,1),240,282,72,Double.isFinite(clearance)&&clearance<=1?0xffff3838:Color.WHITE);centered(c,!Double.isFinite(keelOffset)?"SET KEEL OFFSET":!Double.isFinite(raw)?"NO DEPTH DATA":"m",240,327,16,muted);
+ p.setColor(0xff071722);c.drawRect(60,339,470,455,p);double max=5;for(int i=0;i<historyCount;i++){double v=history[(historyIndex-historyCount+i+180)%180]+keelOffset;if(Double.isFinite(v))max=Math.max(max,Math.ceil(v/5)*5);}
+ for(int i=0;i<4;i++){float y=339+i*116/3f;line(c,60,y,470,y,0xff285166,1);centered(c,fmt(max*i/3,1),29,Math.max(345,Math.min(455,y)),16,muted);}
+ if(Double.isFinite(keelOffset)){for(int i=1;i<historyCount;i++){double a=history[(historyIndex-historyCount+i-1+180)%180]+keelOffset,b=history[(historyIndex-historyCount+i+180)%180]+keelOffset;if(Double.isFinite(a)&&Double.isFinite(b)){float x=470-(historyCount-i)*410/179f,xx=x+410/179f;line(c,x,339+116*(float)Math.max(0,Math.min(1,a/max)),xx,339+116*(float)Math.max(0,Math.min(1,b/max)),b<=1?0xffff3838:0xff00d7f0,2);}}}
+ centered(c,fresh?"3 min | Auto range":"NO LIVE DATA",240,470,16,fresh?muted:0xffffbb45);
+ }
  double val(String key){return fresh?frame.optDouble(key,Double.NaN):Double.NaN;}
  String fmt(double v,int decimals){return Double.isFinite(v)?String.format(Locale.US,"%."+decimals+"f",v):"--";}
  void txt(Canvas c,String s,float x,float y,float size,int color){p.setStyle(Paint.Style.FILL);p.setColor(color);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setTextAlign(Paint.Align.CENTER);p.setTextSize(size);c.drawText(s,x,y,p);}
@@ -46,12 +59,12 @@ public class MainActivity extends Activity {
  void ring(Canvas c,boolean wind,double angle){float x=240,y=245,r=201;p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(5);p.setColor(0xff8999a8);c.drawCircle(x,y,r,p);p.setStyle(Paint.Style.FILL);
  for(int i=0;i<360;i+=10){double a=Math.toRadians(i);float si=(float)Math.sin(a),co=(float)Math.cos(a);int col=wind?(i<180?0xff43c986:0xffe35a55):Color.WHITE;float inner=i%30==0?177:190;line(c,x+si*inner,y-co*inner,x+si*r,y-co*r,col, i%30==0?3:1);if(i%30==0){String s=wind?Integer.toString(i>180?360-i:i):Integer.toString(i);txt(c,s,x+si*155,y-co*155+7,20,Color.WHITE);}}
  if(Double.isFinite(angle)){double a=Math.toRadians(angle);float si=(float)Math.sin(a),co=(float)Math.cos(a);line(c,x+si*95,y-co*95,x+si*178,y-co*178,0xffffd530,8);}}
- @Override protected void onDraw(Canvas c){super.onDraw(c);c.drawColor(Color.BLACK);frame=data;fresh=received>0&&android.os.SystemClock.elapsedRealtime()-received<5000;float scale=Math.min(getWidth(),getHeight())/480f;c.save();c.translate((getWidth()-480*scale)/2,(getHeight()-480*scale)/2);c.scale(scale,scale);if(page>=2)txt(c,names[page],240,29,23,Color.WHITE);
+ @Override protected void onDraw(Canvas c){super.onDraw(c);c.drawColor(Color.BLACK);frame=data;fresh=received>0&&android.os.SystemClock.elapsedRealtime()-received<5000;float scale=Math.min(getWidth(),getHeight())/480f;c.save();c.translate((getWidth()-480*scale)/2,(getHeight()-480*scale)/2);c.scale(scale,scale);sampleDepth();if(page>=2&&page!=3)txt(c,names[page],240,29,23,Color.WHITE);
  if(page<2){String prefix=page==0?"a":"t";wind(c,val(prefix+"wa_deg"),val(prefix+"ws_m_s"));}
  else if(page==2){double h=val("heading_deg");ring(c,false,h);txt(c,fmt(h,0)+"°",240,265,72,Color.WHITE);txt(c,"MAGNETIC",240,300,22,Color.WHITE);}
- else if(page==3){txt(c,"SOG / KNOTS",240,95,26,Color.WHITE);txt(c,fmt(val("sog_m_s")*1.94384449,1),240,185,90,Color.WHITE);txt(c,"DEPTH AT TRANSDUCER / M",240,275,23,Color.WHITE);txt(c,fmt(val("depth_transducer_m"),1),240,370,90,Color.WHITE);}
+ else if(page==3){depth(c);}
  else {txt(c,fmt(val("pressure_hpa"),1)+" hPa",240,135,52,Color.WHITE);txt(c,fmt(val("temperature_c"),1)+" °C",240,245,52,Color.WHITE);txt(c,fmt(val("humidity_pct"),0)+" % RH",240,355,52,Color.WHITE);}
- if(page>=2)txt(c,fresh?"LIVE • SWIPE":"NO LIVE DATA • CONNECT TO MARINE WI-FI",240,473, fresh?16:17,fresh?0xff43c986:0xffffd530);c.restore();if(running)postInvalidateDelayed(200);}
- @Override public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()==0){down=e.getX();return true;}if(e.getAction()==1){float dx=e.getX()-down;if(Math.abs(dx)>30){page=(page+(dx<0?1:4))%5;invalidate();}return true;}return true;}
+ if(page>=2&&page!=3)txt(c,fresh?"LIVE • SWIPE":"NO LIVE DATA • CONNECT TO MARINE WI-FI",240,473, fresh?16:17,fresh?0xff43c986:0xffffd530);c.restore();if(running)postInvalidateDelayed(200);}
+ @Override public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()==0){down=e.getX();downY=e.getY();return true;}if(e.getAction()==1){float dx=e.getX()-down;if(page==3&&downY-e.getY()>50&&Math.abs(dx)<50){depthSettings();return true;}if(Math.abs(dx)>30){page=(page+(dx<0?1:4))%5;invalidate();}return true;}return true;}
  }
 }
