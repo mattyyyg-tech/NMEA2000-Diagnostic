@@ -33,8 +33,21 @@ jobs:
           fi
           test -f "$sdk/platforms/android-35/android.jar"
           test -x "$sdk/build-tools/35.0.0/aapt2"
-      - run: gradle -p android :app:assembleDebug
-      - run: sha256sum android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Compile with bounded dependency retry
+        run: |
+          for attempt in 1 2 3; do
+            if gradle -p android :app:assembleDebug --offline; then exit 0; fi
+            if gradle -p android :app:assembleDebug; then exit 0; fi
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep $((attempt * 45))
+          done
+      - name: Verify APK structure and signature
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          unzip -t "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk"
+          sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
           name: marine-companion-debug
