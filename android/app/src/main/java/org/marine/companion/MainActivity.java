@@ -73,13 +73,25 @@ public class MainActivity extends Activity {
  float hx(double a){return 240+(float)(a*3.82);}
  float hy(double a){return 443-(float)(.017*a*a);}
  void corner(Canvas c,String value,boolean left,int color){float x=left?4:476;for(int size:new int[]{72,48,36,32,28,24,16}){p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setTextSize(size);float w=p.measureText(value),h=p.descent()-p.ascent(),edge=left?x+w:x-w;float dx=Math.abs(edge-240),dy=Math.max(0,208-(20+h+20));if(dx*dx+dy*dy>207*207||size==16){centered(c,value,left?x+w/2:x-w/2,20+h/2,size,color);centered(c,"kn",left?14:466,20+h+10,16,color);break;}}}
- void compass(Canvas c,float height){int bg=0xff080a0c,mut=0xffaab8c5,red=0xffff4a52,green=0xff55e47d,blue=0xff42b4ff;double h=val("heading_deg"),awa=val("awa_deg"),twa=val("twa_deg"),heel=val("heel_deg");String headingRef=frame.optString("heading_reference");boolean magnetic="magnetic".equals(headingRef),trueNorth="true".equals(headingRef);boolean ok=Double.isFinite(h)&&(magnetic||trueNorth)&&!frame.optBoolean("calibrating",false);double rot=ok?h:0;
- p.setStyle(Paint.Style.FILL);p.setColor(bg);c.drawRect(0,0,480,height,p);
- float roseScale=Math.min(1f,(height-148f)/497f); float roseTop=82f+(height-148f-497f*roseScale)/2f;
- centered(c,"APPARENT WIND",120,12,19,blue);centered(c,"TRUE WIND",360,12,19,green);
- centered(c,fmt(val("aws_m_s")*1.94384449,1),120,43,49,blue);centered(c,fmt(val("tws_m_s")*1.94384449,1),360,43,49,green);
- centered(c,"kn",120,68,15,blue);centered(c,"kn",360,68,15,green);
- c.save();c.translate(240*(1-roseScale),roseTop+17*roseScale);c.scale(roseScale,roseScale);
+ void compassMetric(Canvas c,String label,String value,String unit,float x,float y,float width,float size,float labelSize,int color){
+ p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setTextSize(size);float measured=p.measureText(value);if(measured>width*.9f)size*=width*.9f/measured;
+ p.setTextSize(labelSize);float labelWidth=p.measureText(label);if(labelWidth>width*.92f)labelSize*=width*.92f/labelWidth;
+ centered(c,label,x,y-size*.56f-labelSize*.55f,labelSize,color);centered(c,value,x,y,size,color);
+ float unitSize=Math.min(18f,labelSize);centered(c,unit,x,y+size*.55f+unitSize*.5f,unitSize,color);
+ }
+ void compass(Canvas c,float width,float height){int bg=0xff080a0c,mut=0xffaab8c5,red=0xffff4a52,green=0xff55e47d,blue=0xff42b4ff;double h=val("heading_deg"),awa=val("awa_deg"),twa=val("twa_deg"),heel=val("heel_deg");String headingRef=frame.optString("heading_reference");boolean magnetic="magnetic".equals(headingRef),trueNorth="true".equals(headingRef);boolean ok=Double.isFinite(h)&&(magnetic||trueNorth)&&!frame.optBoolean("calibrating",false);double rot=ok?h:0;
+ p.setStyle(Paint.Style.FILL);p.setColor(bg);c.drawRect(0,0,width,height,p);
+ boolean wide=width>=height*1.2f;
+ float side=wide?Math.min(width*.32f,(width-height*.48f)/2f):width/2f;
+ float left=side/2f,right=width-side/2f;
+ float roseScale=wide?Math.min(height/497f,(width-2*side)/450f):Math.min(width/450f,(height-148f)/497f);
+ float roseTop=wide?(height-497f*roseScale)/2f:82f+(height-148f-497f*roseScale)/2f;
+ float windY=wide?height*.18f:43f, bottomY=wide?height*.82f:height-32f;
+ float numberSize=wide?Math.min(height*.17f,side*.28f):49f;
+ float labelSize=wide?Math.min(24f,side*.095f):19f;
+ compassMetric(c,"APPARENT WIND",fmt(val("aws_m_s")*1.94384449,1),"kn",left,windY,side,numberSize,labelSize,blue);
+ compassMetric(c,"TRUE WIND",fmt(val("tws_m_s")*1.94384449,1),"kn",right,windY,side,numberSize,labelSize,green);
+ c.save();c.translate(width/2f-240*roseScale,roseTop+17*roseScale);c.scale(roseScale,roseScale);
  if(Double.isFinite(awa)){p.setColor(red);for(int r=131;r<=181;r+=8)for(int j=0;j<=14;j++){double a=awa-35+70.0*j/14;c.drawCircle(cx(a,r),cy(a,r),1.9f,p);}}
  p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(0xff53616e);c.drawCircle(240,208,203,p);p.setStyle(Paint.Style.FILL);
  for(int i=0;i<72;i++){double a=i*5-rot;int r=i%6==0?185:i%2==0?191:196;line(c,cx(a,r),cy(a,r),cx(a,202),cy(a,202),Color.WHITE,i%6==0?3:1.5f);}
@@ -95,9 +107,9 @@ public class MainActivity extends Activity {
  if(Double.isFinite(heel)){double v=Math.max(-45,Math.min(45,heel));p.setColor(0xff53616e);c.drawCircle(hx(v),hy(v),12,p);p.setColor(Color.WHITE);c.drawCircle(hx(v),hy(v),10,p);}
  c.restore();
  double raw=val("depth_transducer_m"),clearance=raw+effectiveOffset();
- centered(c,"DEPTH BELOW KEEL",120,height-55,17,Color.WHITE);centered(c,fmt(clearance,1)+" m",120,height-27,39,Color.WHITE);
- centered(c,"SPEED OVER GROUND",360,height-55,17,0xffffdf27);centered(c,fmt(val("sog_m_s")*1.94384449,1)+" kn",360,height-27,39,0xffffdf27);
- if(!Double.isFinite(effectiveOffset()))centered(c,"SET KEEL OFFSET",120,height-6,12,mut);
+ float lowerSize=wide?numberSize:39f;
+ compassMetric(c,"DEPTH BELOW KEEL",fmt(clearance,1),Double.isFinite(effectiveOffset())?"m":"SET KEEL OFFSET",left,bottomY,side,lowerSize,wide?labelSize:17f,Color.WHITE);
+ compassMetric(c,"SPEED OVER GROUND",fmt(val("sog_m_s")*1.94384449,1),"kn",right,bottomY,side,lowerSize,wide?labelSize:17f,0xffffdf27);
  }
  double anchorLat=Double.NaN,anchorLon=Double.NaN,anchorRadius=30; int radarRange=2;
  double lat(){return val("latitude_deg");} double lon(){return val("longitude_deg");}
@@ -109,9 +121,9 @@ public class MainActivity extends Activity {
  void anchor(Canvas c){rings(c,"ANCHOR WATCH",fmt(anchorRadius,0)+" m alarm radius");double a=lat(),b=lon();boolean armed=position(anchorLat,anchorLon);if(!position(a,b)){centered(c,armed?"GPS LOST — WATCH UNAVAILABLE":"NO GPS POSITION",240,230,21,0xffffbb45);return;}if(!armed){centered(c,"TAP TO SET ANCHOR",240,230,23,Color.WHITE);centered(c,"Not armed",240,470,18,0xffffbb45);return;}double d=distance(anchorLat,anchorLon,a,b),ang=bearing(anchorLat,anchorLon,a,b);boolean outside=d>anchorRadius;int color=outside?0xffff3838:0xff55e47d;double r=Math.min(180,d*180/anchorRadius);p.setColor(color);c.drawCircle(240+(float)(r*Math.sin(ang)),230-(float)(r*Math.cos(ang)),9,p);centered(c,fmt(d,1)+" m",240,190,45,Color.WHITE);centered(c,outside?"OUTSIDE ANCHOR LIMIT":"INSIDE ANCHOR LIMIT",240,270,21,color);centered(c,"Foreground visual watch • tap settings",240,470,15,Color.WHITE);}
  void anchorSettings(){double a=lat(),b=lon();android.widget.EditText input=new android.widget.EditText(MainActivity.this);input.setInputType(8194);input.setText(fmt(anchorRadius,0));new android.app.AlertDialog.Builder(MainActivity.this).setTitle("Anchor watch radius (m)").setMessage("Foreground visual watch only. Not a substitute for an independent anchor alarm.").setView(input).setNeutralButton("Disarm",(d,w)->{anchorLat=Double.NaN;anchorLon=Double.NaN;}).setNegativeButton("Cancel",null).setPositiveButton("Set anchor",(d,w)->{try{double radius=Double.parseDouble(input.getText().toString());if(!Double.isFinite(radius)||radius<5||radius>500||!position(a,b)||!fresh)throw new IllegalArgumentException();anchorRadius=radius;anchorLat=a;anchorLon=b;}catch(Exception ex){android.widget.Toast.makeText(MainActivity.this,"Valid GPS and radius 5–500 m required",1).show();}}).show();}
  void environmentReading(Canvas c,String key,String unit,int decimals,int y){double v=val(key);boolean available=Double.isFinite(v);txt(c,fmt(v,decimals)+" "+unit,240,y,52,available?Color.WHITE:0xffffbb45);if(!available)centered(c,"NO SENSOR DATA",240,y+25,16,0xffffbb45);}
- @Override protected void onDraw(Canvas c){super.onDraw(c);c.drawColor(Color.BLACK);if(night){Paint filter=new Paint();filter.setColorFilter(new ColorMatrixColorFilter(new float[]{.65f,.25f,.1f,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,1,0}));c.saveLayer(0,0,getWidth(),getHeight(),filter);}Snapshot current=snapshot;frame=current.data;long received=current.received;fresh=received>0&&android.os.SystemClock.elapsedRealtime()-received<5000;if(simulation){frame=simulated();fresh=true;}float banner=Math.min(getHeight()/5f,Math.max(32f,32f*getResources().getDisplayMetrics().density));float scale=Math.min(getWidth(),getHeight()-banner)/480f;c.save();float logicalHeight=page==2?Math.min(760f,(getHeight()-banner)/scale):480f;c.translate((getWidth()-480*scale)/2,banner+(getHeight()-banner-logicalHeight*scale)/2);c.scale(scale,scale);sampleDepth();if(page==4)txt(c,names[page],240,29,23,Color.WHITE);
+ @Override protected void onDraw(Canvas c){super.onDraw(c);c.drawColor(Color.BLACK);if(night){Paint filter=new Paint();filter.setColorFilter(new ColorMatrixColorFilter(new float[]{.65f,.25f,.1f,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,1,0}));c.saveLayer(0,0,getWidth(),getHeight(),filter);}Snapshot current=snapshot;frame=current.data;long received=current.received;fresh=received>0&&android.os.SystemClock.elapsedRealtime()-received<5000;if(simulation){frame=simulated();fresh=true;}float banner=Math.min(getHeight()/5f,Math.max(32f,32f*getResources().getDisplayMetrics().density));float scale=Math.min(getWidth(),getHeight()-banner)/480f;c.save();float logicalWidth=page==2?getWidth()/scale:480f;float logicalHeight=page==2?(getHeight()-banner)/scale:480f;c.translate((getWidth()-logicalWidth*scale)/2,banner+(getHeight()-banner-logicalHeight*scale)/2);c.scale(scale,scale);sampleDepth();if(page==4)txt(c,names[page],240,29,23,Color.WHITE);
  if(page<2){String prefix=page==0?"a":"t";wind(c,val(prefix+"wa_deg"),val(prefix+"ws_m_s"));}
- else if(page==2){compass(c,logicalHeight);}
+ else if(page==2){compass(c,logicalWidth,logicalHeight);}
  else if(page==3){depth(c);}
  else if(page==5){ais(c);}else if(page==6){anchor(c);}else {environmentReading(c,"pressure_hpa","hPa",1,135);environmentReading(c,"temperature_c","°C",1,245);environmentReading(c,"humidity_pct","% RH",0,355);}
  if(page==4){boolean complete=fresh&&Double.isFinite(val("pressure_hpa"))&&Double.isFinite(val("temperature_c"))&&Double.isFinite(val("humidity_pct"));txt(c,complete?(simulation?"SIMULATION • SWIPE":"LIVE • SWIPE"):fresh?"SENSOR DATA UNAVAILABLE":"NO LIVE DATA • CONNECT TO MARINE WI-FI",240,473,16,complete?0xff43c986:0xffffd530);}c.restore();if(night)c.restore();if(simulation||!fresh||fresh){p.setStyle(Paint.Style.FILL);p.setColor(simulation?0xff663000:fresh?0xff17232c:0xff663000);c.drawRect(0,0,getWidth(),banner,p);centered(c,simulation?"SIMULATED DATA • SETTINGS ▼":fresh?"SETTINGS ▼":received==0?"NO LIVE DATA • SETTINGS ▼":"LIVE DATA LOST • SETTINGS ▼",getWidth()/2f,banner/2f,Math.min(banner*.55f,getWidth()/36f),0xffffdf80);}if(running)postInvalidateDelayed(200);}
