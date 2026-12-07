@@ -80,12 +80,13 @@ public class MainActivity extends Activity {
  for(int i=-45;i<=45;i+=5){line(c,hx(i),hy(i)+9,hx(i),hy(i)+(i%15==0?19:14),i<0?red:i>0?green:Color.WHITE,2);if(i%15==0)centered(c,Integer.toString(Math.abs(i)),hx(i),hy(i)+28,16,Color.WHITE);}
  if(Double.isFinite(heel)){double v=Math.max(-45,Math.min(45,heel));p.setColor(0xff53616e);c.drawCircle(hx(v),hy(v),12,p);p.setColor(Color.WHITE);c.drawCircle(hx(v),hy(v),10,p);}
  }
+ void environmentReading(Canvas c,String key,String unit,int decimals,int y){double v=val(key);boolean available=Double.isFinite(v);txt(c,fmt(v,decimals)+" "+unit,240,y,52,available?Color.WHITE:0xffffbb45);if(!available)centered(c,"NO SENSOR DATA",240,y+25,16,0xffffbb45);}
  @Override protected void onDraw(Canvas c){super.onDraw(c);c.drawColor(Color.BLACK);frame=data;fresh=received>0&&android.os.SystemClock.elapsedRealtime()-received<5000;float banner=fresh?0:Math.min(getHeight()/5f,Math.max(32f,32f*getResources().getDisplayMetrics().density));float scale=Math.min(getWidth(),getHeight()-banner)/480f;c.save();c.translate((getWidth()-480*scale)/2,banner+(getHeight()-banner-480*scale)/2);c.scale(scale,scale);sampleDepth();if(page==4)txt(c,names[page],240,29,23,Color.WHITE);
  if(page<2){String prefix=page==0?"a":"t";wind(c,val(prefix+"wa_deg"),val(prefix+"ws_m_s"));}
  else if(page==2){compass(c);}
  else if(page==3){depth(c);}
- else {txt(c,fmt(val("pressure_hpa"),1)+" hPa",240,135,52,Color.WHITE);txt(c,fmt(val("temperature_c"),1)+" °C",240,245,52,Color.WHITE);txt(c,fmt(val("humidity_pct"),0)+" % RH",240,355,52,Color.WHITE);}
- if(page==4)txt(c,fresh?"LIVE • SWIPE":"NO LIVE DATA • CONNECT TO MARINE WI-FI",240,473, fresh?16:17,fresh?0xff43c986:0xffffd530);c.restore();if(!fresh){p.setStyle(Paint.Style.FILL);p.setColor(0xff663000);c.drawRect(0,0,getWidth(),banner,p);centered(c,received==0?"WAITING FOR LIVE DATA":"LIVE DATA LOST",getWidth()/2f,banner/2f,Math.min(banner*.55f,getWidth()/24f),0xffffdf80);}if(running)postInvalidateDelayed(200);}
+ else {environmentReading(c,"pressure_hpa","hPa",1,135);environmentReading(c,"temperature_c","°C",1,245);environmentReading(c,"humidity_pct","% RH",0,355);}
+ if(page==4){boolean complete=fresh&&Double.isFinite(val("pressure_hpa"))&&Double.isFinite(val("temperature_c"))&&Double.isFinite(val("humidity_pct"));txt(c,complete?"LIVE • SWIPE":fresh?"SENSOR DATA UNAVAILABLE":"NO LIVE DATA • CONNECT TO MARINE WI-FI",240,473,16,complete?0xff43c986:0xffffd530);}c.restore();if(!fresh){p.setStyle(Paint.Style.FILL);p.setColor(0xff663000);c.drawRect(0,0,getWidth(),banner,p);centered(c,received==0?"WAITING FOR LIVE DATA":"LIVE DATA LOST",getWidth()/2f,banner/2f,Math.min(banner*.55f,getWidth()/24f),0xffffdf80);}if(running)postInvalidateDelayed(200);}
  @Override public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()==0){down=e.getX();downY=e.getY();return true;}if(e.getAction()==1){float dx=e.getX()-down;if(page==3&&downY-e.getY()>50&&Math.abs(dx)<50){depthSettings();return true;}if(Math.abs(dx)>30){page=(page+(dx<0?1:4))%5;invalidate();}return true;}return true;}
  }
 }
