@@ -32,7 +32,7 @@ public class MainActivity extends Activity {
  }catch(Exception ignored){}finally{if(c!=null)c.disconnect();}}
  @Override protected void onDestroy(){running=false;if(worker!=null)worker.shutdownNow();super.onDestroy();}
  class Gauge extends View {
- static final int HEADING_COLOR=0xffffdf27,SPEED_COLOR=Color.WHITE,DEPTH_COLOR=0xffff4545,APPARENT_COLOR=0xff42b4ff,TRUE_WIND_COLOR=0xff55e47d;
+ static final int HEADING_COLOR=0xffffdf27,SPEED_COLOR=Color.WHITE,DEPTH_COLOR=0xff6fd6ff,APPARENT_COLOR=0xff2f7fbf,TRUE_WIND_COLOR=0xff55e47d;
  Paint p=new Paint(3); int page=0; float down,downY; JSONObject frame; boolean fresh;
  String[] names={"APPARENT WIND","TRUE WIND","COMPASS","SPEED / DEPTH","ENVIRONMENT","AIS RADAR","ANCHOR WATCH","FOUR DATA"};
  final double[] history=new double[600]; int historyIndex=0,historyCount=0,historyMinutes=3; long lastDepthSample=0; double keelOffset=Double.NaN;
@@ -45,10 +45,10 @@ public class MainActivity extends Activity {
  double sog=val("sog_m_s")*1.94384449,raw=val("depth_transducer_m"),clearance=raw+effectiveOffset();
  centered(c,"SPEED OVER GROUND",240,25,24,SPEED_COLOR);centered(c,fmt(sog,1),240,91,72,SPEED_COLOR);centered(c,"GPS / kn",240,139,16,SPEED_COLOR);
  p.setColor(0xff153448);c.drawRect(40,169,440,183,p);if(Double.isFinite(sog)){p.setColor(SPEED_COLOR);c.drawRect(40,169,40+400*(float)Math.max(0,Math.min(1,sog/12)),183,p);}for(int i=0;i<=6;i++)centered(c,Integer.toString(i*2),40+i*400/6,154,16,SPEED_COLOR);
- line(c,4,200,476,200,cyan,2);centered(c,"DEPTH BELOW KEEL",240,223,24,DEPTH_COLOR);centered(c,fmt(clearance,1),240,282,72,DEPTH_COLOR);centered(c,!Double.isFinite(effectiveOffset())?"SET KEEL OFFSET":!Double.isFinite(raw)?"NO DEPTH DATA":clearance<=1?"SHALLOW WATER • m":"m",240,327,16,DEPTH_COLOR);
+ line(c,4,200,476,200,cyan,2);centered(c,"DEPTH BELOW KEEL",240,223,24,DEPTH_COLOR);centered(c,fmt(clearance,1),240,282,72,DEPTH_COLOR);centered(c,!Double.isFinite(effectiveOffset())?"SET KEEL OFFSET":!Double.isFinite(raw)?"NO DEPTH DATA":clearance<=1?"SHALLOW WATER • m":"m",240,327,16,Double.isFinite(clearance)&&clearance<=1?0xffff4545:DEPTH_COLOR);
  p.setColor(0xff071722);c.drawRect(60,339,470,455,p);int visible=Math.min(historyCount,historyMinutes*60);double max=5;for(int i=0;i<visible;i++){double v=history[(historyIndex-visible+i+600)%600]+effectiveOffset();if(Double.isFinite(v))max=Math.max(max,v<=5?5:Math.ceil(v/10)*10);}
  for(int i=0;i<4;i++){float y=339+i*116/3f;line(c,60,y,470,y,0xff285166,1);centered(c,fmt(max*i/3,1),29,Math.max(345,Math.min(455,y)),16,DEPTH_COLOR);}
- if(Double.isFinite(effectiveOffset())){for(int i=1;i<visible;i++){double a=history[(historyIndex-visible+i-1+600)%600]+effectiveOffset(),b=history[(historyIndex-visible+i+600)%600]+effectiveOffset();if(Double.isFinite(a)&&Double.isFinite(b)){float x=470-(visible-i)*410f/(historyMinutes*60-1),xx=x+410f/(historyMinutes*60-1);line(c,x,339+116*(float)Math.max(0,Math.min(1,a/max)),xx,339+116*(float)Math.max(0,Math.min(1,b/max)),DEPTH_COLOR,b<=1?4:2);}}}
+ if(Double.isFinite(effectiveOffset())){for(int i=1;i<visible;i++){double a=history[(historyIndex-visible+i-1+600)%600]+effectiveOffset(),b=history[(historyIndex-visible+i+600)%600]+effectiveOffset();if(Double.isFinite(a)&&Double.isFinite(b)){float x=470-(visible-i)*410f/(historyMinutes*60-1),xx=x+410f/(historyMinutes*60-1);line(c,x,339+116*(float)Math.max(0,Math.min(1,a/max)),xx,339+116*(float)Math.max(0,Math.min(1,b/max)),b<=1?0xffff4545:DEPTH_COLOR,b<=1?4:2);}}}
  centered(c,fresh?historyMinutes+" min | Auto range":"NO LIVE DATA",240,470,16,fresh?muted:0xffffbb45);
  }
  double val(String key){return fresh?frame.optDouble(key,Double.NaN):Double.NaN;}
@@ -75,24 +75,32 @@ public class MainActivity extends Activity {
  float hx(double a){return 240+(float)(a*3.82);}
  float hy(double a){return 443-(float)(.017*a*a);}
  void corner(Canvas c,String value,boolean left,int color){float x=left?4:476;for(int size:new int[]{72,48,36,32,28,24,16}){p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setTextSize(size);float w=p.measureText(value),h=p.descent()-p.ascent(),edge=left?x+w:x-w;float dx=Math.abs(edge-240),dy=Math.max(0,208-(20+h+20));if(dx*dx+dy*dy>207*207||size==16){centered(c,value,left?x+w/2:x-w/2,20+h/2,size,color);centered(c,"kn",left?14:466,20+h+10,16,color);break;}}}
- void compassMetric(Canvas c,String label,String value,String unit,float x,float y,float width,float size,float labelSize,int color){
- p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setTextSize(size);float measured=p.measureText(value);if(measured>width*.9f)size*=width*.9f/measured;
- p.setTextSize(labelSize);float labelWidth=p.measureText(label);if(labelWidth>width*.92f)labelSize*=width*.92f/labelWidth;
- centered(c,label,x,y-size*.56f-labelSize*.55f,labelSize,color);centered(c,value,x,y,size,color);
- float unitSize=Math.min(18f,labelSize);centered(c,unit,x,y+size*.55f+unitSize*.5f,unitSize,color);
+ void compassMetric(Canvas c,String label,String value,String unit,float x,float top,float width,float height,int color){
+  float labelSize=Math.min(15f,Math.min(width*.072f,height*.12f));
+  p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setTextSize(labelSize);
+  float labelWidth=p.measureText(label);if(labelWidth>width*.94f)labelSize*=width*.94f/labelWidth;
+  float unitSize=Math.min(14f,Math.min(height*.11f,width*.065f));
+  p.setTextSize(unitSize);float unitWidth=p.measureText(unit);if(unitWidth>width*.94f)unitSize*=width*.94f/unitWidth;
+  float valueTop=top+labelSize*1.3f+2, valueBottom=top+height-unitSize*1.3f-2;
+  float size=Math.max(1,valueBottom-valueTop);
+  p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setTextSize(size);
+  float measured=p.measureText(value),fontHeight=p.descent()-p.ascent();
+  size*=Math.min(1f,Math.min(width*.96f/Math.max(1,measured),(valueBottom-valueTop)/Math.max(1,fontHeight)));
+  centered(c,label,x,top+labelSize*.65f,labelSize,color);
+  centered(c,value,x,(valueTop+valueBottom)/2,size,color);
+  centered(c,unit,x,top+height-unitSize*.65f,unitSize,unit.startsWith("SHALLOW WATER")?0xffff4545:color);
  }
  void compass(Canvas c,float width,float height){int bg=0xff080a0c,mut=0xffaab8c5,red=0xffff4a52,green=0xff55e47d;double h=val("heading_deg"),awa=val("awa_deg"),twa=val("twa_deg"),heel=val("heel_deg");String headingRef=frame.optString("heading_reference");boolean magnetic="magnetic".equals(headingRef),trueNorth="true".equals(headingRef);boolean ok=Double.isFinite(h)&&(magnetic||trueNorth)&&!frame.optBoolean("calibrating",false);double rot=ok?h:0;
  p.setStyle(Paint.Style.FILL);p.setColor(bg);c.drawRect(0,0,width,height,p);
  boolean wide=width>=height*1.2f;
- float side=wide?Math.min(width*.32f,(width-height*.48f)/2f):width/2f;
+ float side=wide?Math.min(width*.32f,(width-height*.54f)/2f):width/2f;
  float left=side/2f,right=width-side/2f;
- float roseScale=wide?Math.min(height/497f,(width-2*side)/450f):Math.min(width/450f,(height-148f)/497f);
- float roseTop=wide?(height-497f*roseScale)/2f:82f+(height-148f-497f*roseScale)/2f;
- float windY=wide?height*.20f:43f, bottomY=wide?height*.82f:height-32f;
- float numberSize=wide?Math.min(height*.17f,side*.28f):49f;
- float labelSize=wide?Math.min(24f,side*.095f):19f;
- compassMetric(c,"APPARENT WIND",fmt(val("aws_m_s")*1.94384449,1),"kn",left,windY,side,numberSize,labelSize,APPARENT_COLOR);
- compassMetric(c,"TRUE WIND",fmt(val("tws_m_s")*1.94384449,1),"kn",right,windY,side,numberSize,labelSize,TRUE_WIND_COLOR);
+ float band=wide?height*.45f:Math.min(height*.24f,width*.29f);
+ float windTop=4f,bottomTop=height-band-4f;
+ float roseScale=wide?Math.min((height-8f)/497f,(width-2*side)/450f):Math.min(width/450f,(height-2*band-8f)/497f);
+ float roseTop=wide?(height-497f*roseScale)/2f:band+4f+(height-2*band-8f-497f*roseScale)/2f;
+ compassMetric(c,"APPARENT WIND",fmt(val("aws_m_s")*1.94384449,1),"kn",left,windTop,side,band,APPARENT_COLOR);
+ compassMetric(c,"TRUE WIND",fmt(val("tws_m_s")*1.94384449,1),"kn",right,windTop,side,band,TRUE_WIND_COLOR);
  c.save();c.translate(width/2f-240*roseScale,roseTop+17*roseScale);c.scale(roseScale,roseScale);
  if(Double.isFinite(awa)){p.setColor(red);for(int r=131;r<=181;r+=8)for(int j=0;j<=14;j++){double a=awa-35+70.0*j/14;c.drawCircle(cx(a,r),cy(a,r),1.9f,p);}}
  p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(0xff53616e);c.drawCircle(240,208,203,p);p.setStyle(Paint.Style.FILL);
@@ -109,9 +117,8 @@ public class MainActivity extends Activity {
  if(Double.isFinite(heel)){double v=Math.max(-45,Math.min(45,heel));p.setColor(0xff53616e);c.drawCircle(hx(v),hy(v),12,p);p.setColor(Color.WHITE);c.drawCircle(hx(v),hy(v),10,p);}
  c.restore();
  double raw=val("depth_transducer_m"),clearance=raw+effectiveOffset();
- float lowerSize=wide?numberSize:39f;
- compassMetric(c,"DEPTH BELOW KEEL",fmt(clearance,1),!Double.isFinite(effectiveOffset())?"SET KEEL OFFSET":!Double.isFinite(raw)?"NO DEPTH DATA":clearance<=1?"SHALLOW WATER • m":"m",left,bottomY,side,lowerSize,wide?labelSize:17f,DEPTH_COLOR);
- compassMetric(c,"SPEED OVER GROUND",fmt(val("sog_m_s")*1.94384449,1),"kn",right,bottomY,side,lowerSize,wide?labelSize:17f,SPEED_COLOR);
+ compassMetric(c,"DEPTH BELOW KEEL",fmt(clearance,1),!Double.isFinite(effectiveOffset())?"SET KEEL OFFSET":!Double.isFinite(raw)?"NO DEPTH DATA":clearance<=1?"SHALLOW WATER • m":"m",left,bottomTop,side,band,DEPTH_COLOR);
+ compassMetric(c,"SPEED OVER GROUND",fmt(val("sog_m_s")*1.94384449,1),"kn",right,bottomTop,side,band,SPEED_COLOR);
  }
  void fourData(Canvas c,float width,float height){
  float band=height/4f;double h=val("heading_deg"),raw=val("depth_transducer_m"),clearance=raw+effectiveOffset();String ref=frame.optString("heading_reference");boolean valid=Double.isFinite(h)&&("true".equals(ref)||"magnetic".equals(ref))&&!frame.optBoolean("calibrating",false);
@@ -119,7 +126,7 @@ public class MainActivity extends Activity {
  String[] values={fmt(val("sog_m_s")*1.94384449,1),fmt(val("aws_m_s")*1.94384449,1),valid?String.format(Locale.US,"%03d°",Math.floorMod(Math.round(h),360)):"--",fmt(clearance,1)};
  String[] units={"knots","knots",valid?("true".equals(ref)?"TRUE":"MAGNETIC"):"HEADING UNAVAILABLE",!Double.isFinite(effectiveOffset())?"SET KEEL OFFSET":!Double.isFinite(raw)?"NO DEPTH DATA":clearance<=1?"SHALLOW WATER • m":"metres"};
  int[] colors={SPEED_COLOR,APPARENT_COLOR,HEADING_COLOR,DEPTH_COLOR};
- for(int i=0;i<4;i++){float top=i*band;float size=band*.60f;p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setTextSize(size);float measured=p.measureText(values[i]);if(measured>width*.92f)size*=width*.92f/measured;centered(c,labels[i],width/2,top+band*.11f,Math.min(band*.14f,width*.045f),colors[i]);txt(c,values[i],width/2,top+band*.72f,size,colors[i]);centered(c,units[i],width/2,top+band*.87f,Math.min(band*.13f,width*.04f),colors[i]);if(i<3)line(c,8,top+band,width-8,top+band,0xff404040,1);}
+ for(int i=0;i<4;i++){float top=i*band;float size=band*.60f;p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setTextSize(size);float measured=p.measureText(values[i]);if(measured>width*.92f)size*=width*.92f/measured;centered(c,labels[i],width/2,top+band*.11f,Math.min(band*.14f,width*.045f),colors[i]);txt(c,values[i],width/2,top+band*.72f,size,colors[i]);centered(c,units[i],width/2,top+band*.87f,Math.min(band*.13f,width*.04f),units[i].startsWith("SHALLOW WATER")?0xffff4545:colors[i]);if(i<3)line(c,8,top+band,width-8,top+band,0xff404040,1);}
  }
  double anchorLat=Double.NaN,anchorLon=Double.NaN,anchorRadius=30; int radarRange=2;
  double lat(){return val("latitude_deg");} double lon(){return val("longitude_deg");}
