@@ -32,7 +32,7 @@ public class MainActivity extends Activity {
  }catch(Exception ignored){}finally{if(c!=null)c.disconnect();}}
  @Override protected void onDestroy(){running=false;if(worker!=null)worker.shutdownNow();super.onDestroy();}
  class Gauge extends View {
- static final int HEADING_COLOR=0xffffdf27,SPEED_COLOR=Color.WHITE,DEPTH_COLOR=0xffff4545;
+ static final int HEADING_COLOR=0xffffdf27,SPEED_COLOR=Color.WHITE,DEPTH_COLOR=0xffff4545,APPARENT_COLOR=0xff42b4ff,TRUE_WIND_COLOR=0xff55e47d;
  Paint p=new Paint(3); int page=0; float down,downY; JSONObject frame; boolean fresh;
  String[] names={"APPARENT WIND","TRUE WIND","COMPASS","SPEED / DEPTH","ENVIRONMENT","AIS RADAR","ANCHOR WATCH","FOUR DATA"};
  final double[] history=new double[600]; int historyIndex=0,historyCount=0,historyMinutes=3; long lastDepthSample=0; double keelOffset=Double.NaN;
@@ -61,9 +61,10 @@ public class MainActivity extends Activity {
  if(Double.isFinite(angle)){p.setColor(0xffff4a52);for(int r=0;r<7;r++)for(int j=0;j<16;j++){double a=Math.toRadians(-35+70.0*j/15);float rad=125+r*8;c.drawCircle(240+rad*(float)Math.sin(a),240-rad*(float)Math.cos(a),2,p);}}
  for(int j=0;j<72;j++){double a=Math.toRadians(j*5);float si=(float)Math.sin(a),co=(float)Math.cos(a),inner=j%6==0?200:j%2==0?207:213;line(c,240+si*inner,240-co*inner,240+si*221,240-co*221,Color.WHITE,j%6==0?3:1);}
  for(int j=0;j<12;j++){int a=j*30;double t=Math.toRadians(a);centered(c,Integer.toString(a>180?360-a:a),240+180*(float)Math.sin(t),240-180*(float)Math.cos(t),24,a>180?0xffff4a52:a>0&&a<180?0xff55e47d:Color.WHITE);}
- centered(c,page==0?"APPARENT":"TRUE",page==0?70:38,18,24,Color.WHITE);centered(c,"WIND",440,18,24,Color.WHITE);
- centered(c,fmt(speed*1.94384449,1),240,244,96,Color.WHITE);centered(c,"kn",240,307,24,Color.WHITE);
- double a=Math.IEEEremainder(angle,360);centered(c,Double.isFinite(a)?fmt(Math.abs(a),0)+"° "+(a<0?"PORT":a>0?"STBD":""):"--",240,335,24,Color.WHITE);
+ int windColor=page==0?APPARENT_COLOR:TRUE_WIND_COLOR;
+ centered(c,page==0?"APPARENT":"TRUE",page==0?70:38,18,24,windColor);centered(c,"WIND",440,18,24,windColor);
+ centered(c,fmt(speed*1.94384449,1),240,244,96,windColor);centered(c,"kn",240,307,24,windColor);
+ double a=Math.IEEEremainder(angle,360);centered(c,Double.isFinite(a)?fmt(Math.abs(a),0)+"° "+(a<0?"PORT":a>0?"STBD":""):"--",240,335,24,windColor);
  centered(c,!fresh?"NO DATA":!Double.isFinite(speed)&&!Double.isFinite(angle)?"NO WIND DATA":!Double.isFinite(speed)?"NO WIND SPEED":!Double.isFinite(angle)?"NO WIND ANGLE":"",240,368,16,0xffffbb45);
  if(Double.isFinite(a)){double t=Math.toRadians(a);float si=(float)Math.sin(t),co=(float)Math.cos(t),x=240+212*si,y=240-212*co;Path arrow=new Path();arrow.moveTo(x-21*si,y+21*co);arrow.lineTo(x+20*si-15*co,y-20*co-15*si);arrow.lineTo(x+20*si+15*co,y-20*co+15*si);arrow.close();p.setColor(page==0?0xff42b4ff:0xff55e47d);p.setStyle(page==0?Paint.Style.FILL:Paint.Style.STROKE);p.setStrokeWidth(3);c.drawPath(arrow,p);p.setStyle(Paint.Style.FILL);}
  }
@@ -90,8 +91,8 @@ public class MainActivity extends Activity {
  float windY=wide?height*.18f:43f, bottomY=wide?height*.82f:height-32f;
  float numberSize=wide?Math.min(height*.17f,side*.28f):49f;
  float labelSize=wide?Math.min(24f,side*.095f):19f;
- compassMetric(c,"APPARENT WIND",fmt(val("aws_m_s")*1.94384449,1),"kn",left,windY,side,numberSize,labelSize,SPEED_COLOR);
- compassMetric(c,"TRUE WIND",fmt(val("tws_m_s")*1.94384449,1),"kn",right,windY,side,numberSize,labelSize,SPEED_COLOR);
+ compassMetric(c,"APPARENT WIND",fmt(val("aws_m_s")*1.94384449,1),"kn",left,windY,side,numberSize,labelSize,APPARENT_COLOR);
+ compassMetric(c,"TRUE WIND",fmt(val("tws_m_s")*1.94384449,1),"kn",right,windY,side,numberSize,labelSize,TRUE_WIND_COLOR);
  c.save();c.translate(width/2f-240*roseScale,roseTop+17*roseScale);c.scale(roseScale,roseScale);
  if(Double.isFinite(awa)){p.setColor(red);for(int r=131;r<=181;r+=8)for(int j=0;j<=14;j++){double a=awa-35+70.0*j/14;c.drawCircle(cx(a,r),cy(a,r),1.9f,p);}}
  p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(0xff53616e);c.drawCircle(240,208,203,p);p.setStyle(Paint.Style.FILL);
@@ -117,7 +118,7 @@ public class MainActivity extends Activity {
  String[] labels={"SPEED OVER GROUND","APPARENT WIND SPEED","HEADING","DEPTH BELOW KEEL"};
  String[] values={fmt(val("sog_m_s")*1.94384449,1),fmt(val("aws_m_s")*1.94384449,1),valid?String.format(Locale.US,"%03d°",Math.floorMod(Math.round(h),360)):"--",fmt(clearance,1)};
  String[] units={"knots","knots",valid?("true".equals(ref)?"TRUE":"MAGNETIC"):"HEADING UNAVAILABLE",!Double.isFinite(effectiveOffset())?"SET KEEL OFFSET":!Double.isFinite(raw)?"NO DEPTH DATA":clearance<=1?"SHALLOW WATER • m":"metres"};
- int[] colors={SPEED_COLOR,SPEED_COLOR,HEADING_COLOR,DEPTH_COLOR};
+ int[] colors={SPEED_COLOR,APPARENT_COLOR,HEADING_COLOR,DEPTH_COLOR};
  for(int i=0;i<4;i++){float top=i*band;float size=band*.60f;p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setTextSize(size);float measured=p.measureText(values[i]);if(measured>width*.92f)size*=width*.92f/measured;centered(c,labels[i],width/2,top+band*.11f,Math.min(band*.14f,width*.045f),colors[i]);txt(c,values[i],width/2,top+band*.72f,size,colors[i]);centered(c,units[i],width/2,top+band*.87f,Math.min(band*.13f,width*.04f),colors[i]);if(i<3)line(c,8,top+band,width-8,top+band,0xff404040,1);}
  }
  double anchorLat=Double.NaN,anchorLon=Double.NaN,anchorRadius=30; int radarRange=2;
