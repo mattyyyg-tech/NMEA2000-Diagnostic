@@ -34,7 +34,7 @@ public class MainActivity extends Activity {
  class Gauge extends View {
  static final int HEADING_COLOR=0xffffdf27,SPEED_COLOR=Color.WHITE,DEPTH_COLOR=0xff6fd6ff,APPARENT_COLOR=0xff2f7fbf,TRUE_WIND_COLOR=0xff55e47d;
  final HeelLearning heelLearner=new HeelLearning(); long lastHeelSample=0,lastHeelReceived=0;
- double polarWind=Double.NaN,polarAngle=Double.NaN,learnedHeel=Double.NaN;boolean polarWater=false;
+ double polarWind=Double.NaN,polarAngle=Double.NaN,learnedHeel=Double.NaN,polarPercent=Double.NaN;boolean polarWater=false;
  Paint p=new Paint(3); int page=0; float down,downY; JSONObject frame; boolean fresh;
  String[] names={"APPARENT WIND","TRUE WIND","COMPASS","SPEED / DEPTH","ENVIRONMENT","AIS RADAR","ANCHOR WATCH","FOUR DATA"};
  final double[] history=new double[600]; int historyIndex=0,historyCount=0,historyMinutes=3; long lastDepthSample=0; double keelOffset=Double.NaN;
@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
   if(frame.optBoolean("calibrating",false)||frame.optBoolean("true_wind_estimated",false)){polarWind=polarAngle=Double.NaN;}
   int rig=getPreferences(0).getInt("headsail",0)*3+getPreferences(0).getInt("mainsail",0);
   double heel=val("heel_deg"),speed=polarWater?stw*1.94384449:val("sog_m_s")*1.94384449;
+  polarPercent=ApplesPolar.percent(polarWind,polarAngle,speed);
   String condition=HeelLearning.condition(rig,polarWind,polarAngle,polarWater);
   long now=android.os.SystemClock.elapsedRealtime();
   boolean eligible=recordHeel&&!simulation&&fresh&&!frame.optBoolean("engine_running",false)&&!frame.optBoolean("calibrating",false)&&condition!=null&&Double.isFinite(heel)&&Double.isFinite(speed);
@@ -68,7 +69,7 @@ public class MainActivity extends Activity {
  }
  void depth(Canvas c){int cyan=0xff00cfe8,muted=0xffa1b5c9;p.setStyle(Paint.Style.FILL);p.setColor(0xff050d16);c.drawRect(0,0,480,480,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(cyan);c.drawRoundRect(1,1,479,479,8,8,p);p.setStyle(Paint.Style.FILL);
  double sog=val("sog_m_s")*1.94384449,raw=val("depth_transducer_m"),clearance=raw+effectiveOffset();
- centered(c,"SPEED OVER GROUND",150,25,20,SPEED_COLOR);centered(c,fmt(sog,1),150,91,72,SPEED_COLOR);centered(c,"GPS / kn",150,139,16,SPEED_COLOR);
+ centered(c,"SPEED OVER GROUND",150,25,20,SPEED_COLOR);speedWithPercent(c,fmt(sog,1),150,91,72,276,SPEED_COLOR);centered(c,"GPS / kn",150,139,16,SPEED_COLOR);
  centered(c,"POLAR TARGET",374,40,16,SPEED_COLOR);centered(c,fmt(ApplesPolar.speed(polarWind,polarAngle),1),374,88,43,SPEED_COLOR);centered(c,polarWater||simulation?"STW / kn":"STW / kn (est.)",374,123,14,SPEED_COLOR);
  p.setColor(0xff153448);c.drawRect(40,169,440,183,p);if(Double.isFinite(sog)){p.setColor(SPEED_COLOR);c.drawRect(40,169,40+400*(float)Math.max(0,Math.min(1,sog/12)),183,p);}for(int i=0;i<=6;i++)centered(c,Integer.toString(i*2),40+i*400/6,154,16,SPEED_COLOR);
  line(c,4,200,476,200,cyan,2);centered(c,"DEPTH BELOW KEEL",240,223,24,DEPTH_COLOR);centered(c,fmt(clearance,1),240,282,72,DEPTH_COLOR);centered(c,!Double.isFinite(effectiveOffset())?"SET KEEL OFFSET":!Double.isFinite(raw)?"NO DEPTH DATA":clearance<=1?"SHALLOW WATER • m":"m",240,327,16,Double.isFinite(clearance)&&clearance<=1?0xffff4545:DEPTH_COLOR);
@@ -108,6 +109,23 @@ public class MainActivity extends Activity {
  float hx(double a){return 240+(float)(a*3.82);}
  float hy(double a){return 443-(float)(.017*a*a);}
  void corner(Canvas c,String value,boolean left,int color){float x=left?4:476;for(int size:new int[]{72,48,36,32,28,24,16}){p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setTextSize(size);float w=p.measureText(value),h=p.descent()-p.ascent(),edge=left?x+w:x-w;float dx=Math.abs(edge-240),dy=Math.max(0,208-(20+h+20));if(dx*dx+dy*dy>207*207||size==16){centered(c,value,left?x+w/2:x-w/2,20+h/2,size,color);centered(c,"kn",left?14:466,20+h+10,16,color);break;}}}
+ String percentLabel(){return Double.isFinite(polarPercent)?(polarWater||simulation?"":"~")+fmt(polarPercent,0)+"%":"--%";}
+ String percentBasis(){return simulation?"POLAR DEMO":polarWater?"STW POLAR":"GPS EST.";}
+ // Keep primary digits as large as possible, with a compact right-hand performance badge.
+ void speedWithPercent(Canvas c,String value,float x,float y,float size,float maxWidth,int color){
+  String pct=percentLabel(),basis=percentBasis();
+  p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
+  float small=Math.min(28,size*.36f),caption=Math.min(12,small*.43f),gap=Math.max(4,size*.08f);
+  p.setTextSize(size);float vw=p.measureText(value);
+  p.setTextSize(small);float pw=p.measureText(pct);
+  p.setTextSize(caption);float bw=p.measureText(basis);
+  float right=Math.max(pw,bw),total=vw+gap+right;
+  float scale=Math.min(1,maxWidth/Math.max(total,1));size*=scale;small*=scale;caption*=scale;gap*=scale;vw*=scale;right*=scale;
+  float start=x-(vw+gap+right)/2;
+  centered(c,value,start+vw/2,y,size,color);
+  centered(c,pct,start+vw+gap+right/2,y-small*.19f,small,Color.WHITE);
+  centered(c,basis,start+vw+gap+right/2,y+small*.68f,caption,0xffaab8c5);
+ }
  void compassMetric(Canvas c,String label,String value,String unit,float x,float top,float width,float height,int color){
   float labelSize=Math.min(15f,Math.min(width*.072f,height*.12f));
   p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setTextSize(labelSize);
@@ -120,7 +138,7 @@ public class MainActivity extends Activity {
   float measured=p.measureText(value),fontHeight=p.descent()-p.ascent();
   size*=Math.min(1f,Math.min(width*.96f/Math.max(1,measured),(valueBottom-valueTop)/Math.max(1,fontHeight)));
   centered(c,label,x,top+labelSize*.65f,labelSize,color);
-  centered(c,value,x,(valueTop+valueBottom)/2,size,color);
+  if("SPEED OVER GROUND".equals(label))speedWithPercent(c,value,x,(valueTop+valueBottom)/2,size,width*.96f,color);else centered(c,value,x,(valueTop+valueBottom)/2,size,color);
   centered(c,unit,x,top+height-unitSize*.65f,unitSize,unit.startsWith("SHALLOW WATER")?0xffff4545:color);
  }
  void compass(Canvas c,float width,float height){int bg=0xff080a0c,mut=0xffaab8c5,red=0xffff4a52,green=0xff55e47d;double h=val("heading_deg"),awa=val("awa_deg"),twa=val("twa_deg"),heel=val("heel_deg");String headingRef=frame.optString("heading_reference");boolean magnetic="magnetic".equals(headingRef),trueNorth="true".equals(headingRef);boolean ok=Double.isFinite(h)&&(magnetic||trueNorth)&&!frame.optBoolean("calibrating",false);double rot=ok?h:0;
@@ -165,7 +183,7 @@ public class MainActivity extends Activity {
  String[] values={fmt(val("sog_m_s")*1.94384449,1),fmt(val("aws_m_s")*1.94384449,1),valid?String.format(Locale.US,"%03d°",Math.floorMod(Math.round(h),360)):"--",fmt(clearance,1)};
  String[] units={"knots","knots",valid?("true".equals(ref)?"TRUE":"MAGNETIC"):"HEADING UNAVAILABLE",!Double.isFinite(effectiveOffset())?"SET KEEL OFFSET":!Double.isFinite(raw)?"NO DEPTH DATA":clearance<=1?"SHALLOW WATER • m":"metres"};
  int[] colors={SPEED_COLOR,APPARENT_COLOR,HEADING_COLOR,DEPTH_COLOR};
- for(int i=0;i<4;i++){float top=i*band;float size=band*.60f;p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setTextSize(size);float measured=p.measureText(values[i]);if(measured>width*.92f)size*=width*.92f/measured;centered(c,labels[i],width/2,top+band*.11f,Math.min(band*.14f,width*.045f),colors[i]);txt(c,values[i],width/2,top+band*.72f,size,colors[i]);centered(c,units[i],width/2,top+band*.87f,Math.min(band*.13f,width*.04f),units[i].startsWith("SHALLOW WATER")?0xffff4545:colors[i]);if(i<3)line(c,8,top+band,width-8,top+band,0xff404040,1);}
+ for(int i=0;i<4;i++){float top=i*band;float size=band*.60f;p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setTextSize(size);float measured=p.measureText(values[i]);if(measured>width*.92f)size*=width*.92f/measured;centered(c,labels[i],width/2,top+band*.11f,Math.min(band*.14f,width*.045f),colors[i]);if(i==0)speedWithPercent(c,values[i],width/2,top+band*.53f,size,width*.92f,colors[i]);else txt(c,values[i],width/2,top+band*.72f,size,colors[i]);centered(c,units[i],width/2,top+band*.87f,Math.min(band*.13f,width*.04f),units[i].startsWith("SHALLOW WATER")?0xffff4545:colors[i]);if(i<3)line(c,8,top+band,width-8,top+band,0xff404040,1);}
  }
  double anchorLat=Double.NaN,anchorLon=Double.NaN,anchorRadius=30; int radarRange=2;
  double lat(){return val("latitude_deg");} double lon(){return val("longitude_deg");}
