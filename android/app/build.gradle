@@ -2,3 +2,38 @@ plugins { id 'com.android.application' }
 android { namespace 'org.marine.companion'; compileSdk 35
  defaultConfig { applicationId 'org.marine.companion'; minSdk 26; targetSdk 35; versionCode 19; versionName '0.19' }
 }
+
+ // Generate a version-numbered nautical launcher icon at build time.
+ def iconDir = layout.buildDirectory.dir("generated/marineIcon")
+ def iconVersion = android.defaultConfig.versionCode
+ tasks.register("generateMarineIcon") {
+   inputs.property("edition", iconVersion)
+   outputs.dir(iconDir)
+   doLast {
+     def dir = iconDir.get().asFile
+     def out = new File(dir, "drawable/marine_launcher.xml")
+     out.parentFile.mkdirs()
+     def digits = [
+       '0':'M0,0 H8 V14 H0 Z','1':'M4,0 V14','2':'M0,0 H8 V7 H0 V14 H8',
+       '3':'M0,0 H8 V14 H0 M0,7 H8','4':'M0,0 V7 H8 M8,0 V14',
+       '5':'M8,0 H0 V7 H8 V14 H0','6':'M8,0 H0 V14 H8 V7 H0',
+       '7':'M0,0 H8 V14','8':'M0,0 H8 V14 H0 Z M0,7 H8','9':'M8,14 V0 H0 V7 H8'
+     ]
+     def edition = iconVersion.toString()
+     def width = edition.length()*12-4
+     def scale = Math.min(2.5, 58.0/width)
+     def paths = edition.toList().withIndex().collect { ch,i ->
+       '<group android:translateX="'+(i*12)+'"><path android:pathData="'+digits[ch]+'" android:strokeColor="#FFFFFF" android:strokeWidth="2.4" android:strokeLineJoin="round" android:strokeLineCap="round"/></group>'
+     }.join('')
+     out.text = """<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+     <path android:fillColor="#06283F" android:pathData="M0,0 H108 V108 H0 Z"/>
+     <path android:strokeColor="#198FA7" android:strokeWidth="1.8" android:pathData="M54,14 A40,40 0,1 1,53.99 14"/>
+     <path android:fillColor="#198FA7" android:pathData="M54,14 L49,28 L54,25 L59,28 Z M14,54 L28,49 L25,54 L28,59 Z M94,54 L80,49 L83,54 L80,59 Z"/>
+     <group android:translateX="${54-width*scale/2}" android:translateY="31" android:scaleX="${scale}" android:scaleY="${scale}">${paths}</group>
+     <path android:fillColor="#FFFFFF" android:pathData="M54,69 L40,86 L53,84 Z M56,69 L56,84 L68,83 Z M37,87 L72,86 L65,92 L45,92 Z"/>
+     <path android:strokeColor="#20C5D5" android:strokeWidth="2.4" android:strokeLineCap="round" android:pathData="M25,96 Q39,91 54,96 Q69,101 83,96"/>
+     </vector>"""
+   }
+ }
+ android.sourceSets.main.res.srcDir(iconDir)
+ tasks.named("preBuild").configure { dependsOn("generateMarineIcon") }
