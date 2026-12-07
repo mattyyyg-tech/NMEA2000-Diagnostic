@@ -96,13 +96,13 @@ public class MainActivity extends Activity {
  c.save();c.translate(width/2f-240*roseScale,roseTop+17*roseScale);c.scale(roseScale,roseScale);
  if(Double.isFinite(awa)){p.setColor(red);for(int r=131;r<=181;r+=8)for(int j=0;j<=14;j++){double a=awa-35+70.0*j/14;c.drawCircle(cx(a,r),cy(a,r),1.9f,p);}}
  p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(0xff53616e);c.drawCircle(240,208,203,p);p.setStyle(Paint.Style.FILL);
- for(int i=0;i<72;i++){double a=i*5-rot;int r=i%6==0?185:i%2==0?191:196;line(c,cx(a,r),cy(a,r),cx(a,202),cy(a,202),HEADING_COLOR,i%6==0?3:1.5f);}
- if(ok)triangle(c,240,1,229,19,251,19,HEADING_COLOR,false);
+ for(int i=0;i<72;i++){double a=i*5-rot;int r=i%6==0?185:i%2==0?191:196;line(c,cx(a,r),cy(a,r),cx(a,202),cy(a,202),Color.WHITE,i%6==0?3:1.5f);}
+ if(ok)triangle(c,240,1,229,19,251,19,Color.WHITE,false);
  compassArrow(c,awa,210,APPARENT_COLOR,false);compassArrow(c,twa,225,TRUE_WIND_COLOR,true);
  double wp=val("waypoint_bearing_deg");if(ok&&Double.isFinite(wp)&&headingRef.equals(frame.optString("waypoint_reference"))){double a=wp-h;p.setColor(bg);c.drawCircle(cx(a,194),cy(a,194),11,p);p.setColor(0xffffdf27);c.drawCircle(cx(a,194),cy(a,194),9,p);centered(c,String.format(Locale.US,"WP %03d° %s",Math.floorMod(Math.round(wp),360),magnetic?"M":"T"),240,110,16,0xffffdf27);}else if(Double.isFinite(wp))centered(c,"WP: REFERENCE UNAVAILABLE",240,110,16,0xffffdf27);
- String[] labels={"N","30","60","E","120","150","S","210","240","W","300","330"};for(int i=0;i<12;i++)centered(c,labels[i],cx(i*30-rot,164),cy(i*30-rot,164),i%3==0?48:24,HEADING_COLOR);
+ String[] labels={"N","30","60","E","120","150","S","210","240","W","300","330"};for(int i=0;i<12;i++)centered(c,labels[i],cx(i*30-rot,164),cy(i*30-rot,164),i%3==0?48:24,i==0?red:Color.WHITE);
 
- centered(c,ok?String.format(Locale.US,"%03d°",Math.floorMod(Math.round(h),360)):"--",240,217,96,HEADING_COLOR);centered(c,ok?(magnetic?"MAGNETIC":"TRUE NORTH"):frame.optBoolean("calibrating",false)?"CALIBRATING":"HEADING UNAVAILABLE",240,270,16,HEADING_COLOR);if(!ok)centered(c,fresh?"ARROWS REL TO BOW":"NO LIVE DATA",240,137,16,mut);
+ centered(c,ok?String.format(Locale.US,"%03d°",Math.floorMod(Math.round(h),360)):"--",240,217,96,HEADING_COLOR);centered(c,ok?(magnetic?"MAGNETIC":"TRUE NORTH"):frame.optBoolean("calibrating",false)?"CALIBRATING":"HEADING UNAVAILABLE",240,270,16,mut);if(!ok)centered(c,fresh?"ARROWS REL TO BOW":"NO LIVE DATA",240,137,16,mut);
  centered(c,"HEEL",240,292,16,mut);centered(c,Double.isFinite(heel)?fmt(Math.abs(heel),1)+"°":"--",240,318,48,Color.WHITE);centered(c,Double.isFinite(heel)?heel<-.1?"PORT":heel>.1?"STARBOARD":"LEVEL":"IMU LOST",240,352,16,Double.isFinite(heel)?mut:red);
  for(int i=-45;i<45;i++)line(c,hx(i),hy(i),hx(i+1),hy(i+1),0xff53616e,14);for(int i=-45;i<45;i++)line(c,hx(i),hy(i),hx(i+1),hy(i+1),0xff17232c,9);
  for(int i=-45;i<=45;i+=5){line(c,hx(i),hy(i)+9,hx(i),hy(i)+(i%15==0?19:14),i<0?red:i>0?green:Color.WHITE,2);if(i%15==0)centered(c,Integer.toString(Math.abs(i)),hx(i),hy(i)+28,16,Color.WHITE);}
