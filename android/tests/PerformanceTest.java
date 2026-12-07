@@ -7,6 +7,12 @@ public class PerformanceTest {
   near(ApplesPolar.speed(11,60),7.56);near(ApplesPolar.beat(12),39.7);near(ApplesPolar.run(20),180);
   near(ApplesPolar.speed(6,140.7),4.897652);near(ApplesPolar.speed(14,150),7.78);near(ApplesPolar.speed(20,180),8.26);
   check(Double.isNaN(ApplesPolar.speed(5,60)));check(Double.isNaN(ApplesPolar.speed(6,170)));check(Double.isNaN(ApplesPolar.speed(12,20)));
+  near(ApplesPolar.apparentBeat(12),Math.toDegrees(Math.atan2(12*Math.sin(Math.toRadians(39.7)),12*Math.cos(Math.toRadians(39.7))+6.888489)));
+  check(ApplesPolar.apparentBeat(6)<ApplesPolar.beat(6));
+  check(ApplesPolar.apparentBeat(20)<ApplesPolar.beat(20));
+  check(Double.isNaN(ApplesPolar.apparentBeat(5)));
+  check(Double.isNaN(ApplesPolar.apparentBeat(21)));
+  near(ApplesPolar.beat(11),40.45);
   near(ApplesPolar.target(12,60,Double.NaN),20.3);near(ApplesPolar.target(12,-60,Double.NaN),-20.3);
   near(ApplesPolar.target(12,60,60),20.3);
   check(Double.isNaN(ApplesPolar.target(25,60,60)));
