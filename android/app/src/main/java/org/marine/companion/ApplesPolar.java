@@ -25,6 +25,13 @@ public final class ApplesPolar {
  else if(a>135){double t=(a-135)/(hi-135);a0=lerp(135,ROWS[i][19],t);a1=lerp(135,ROWS[i+1][19],t);}
  return lerp(row(i,a0),row(i+1,a1),f);}
  public static double beat(double w){int i=bracket(w);return i<0?Double.NaN:edge(i,fraction(i,w),1);}
+ /** Apparent angle at the published optimum beat, using predicted boat speed through water. */
+ public static double apparentBeat(double w){
+  double a=beat(w),v=speed(w,a);
+  if(!Double.isFinite(a)||!Double.isFinite(v))return Double.NaN;
+  double r=Math.toRadians(a);
+  return Math.toDegrees(Math.atan2(w*Math.sin(r),w*Math.cos(r)+v));
+ }
  public static double run(double w){int i=bracket(w);return i<0?Double.NaN:lerp(RUN[i],RUN[i+1],fraction(i,w));}
  public static double target(double w,double twa,double wp){int i=bracket(w);if(i<0||!Double.isFinite(twa))return Double.NaN;
  double wind=signed(twa),side=wind<0?-1:1;
