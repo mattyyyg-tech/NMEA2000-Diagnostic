@@ -12,7 +12,8 @@ import java.util.Locale;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
- volatile JSONObject data=new JSONObject(); volatile long received=0; long lastUptime=-1; volatile boolean running=true;
+ static final class Snapshot { final JSONObject data; final long received; Snapshot(JSONObject d,long t){data=d;received=t;} }
+ volatile Snapshot snapshot=new Snapshot(new JSONObject(),0); long lastUptime=-1; volatile boolean running=true;
  ScheduledExecutorService worker; Gauge gauge;
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(5894);gauge=new Gauge(this);setContentView(gauge);worker=Executors.newSingleThreadScheduledExecutor();worker.scheduleWithFixedDelay(this::poll,0,200,TimeUnit.MILLISECONDS);}
  void poll(){HttpURLConnection c=null;try{
@@ -20,7 +21,7 @@ public class MainActivity extends Activity {
  for(Network n:cm.getAllNetworks()){NetworkCapabilities cap=cm.getNetworkCapabilities(n);if(cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)){wifi=n;break;}}
  if(wifi==null)return;
  c=(HttpURLConnection)wifi.openConnection(new URL("http://192.168.4.1/data.json"));c.setConnectTimeout(1000);c.setReadTimeout(1000);c.setUseCaches(false);c.setInstanceFollowRedirects(false);
- try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[1024];int k;while((k=in.read(buf))!=-1){out.write(buf,0,k);if(out.size()>16384)throw new IOException("payload");}JSONObject j=new JSONObject(out.toString("UTF-8"));if("marine-instruments-1".equals(j.optString("protocol"))){long uptime=j.optLong("uptime_ms",-1);if(uptime>=0 && uptime!=lastUptime){lastUptime=uptime;data=j;received=android.os.SystemClock.elapsedRealtime();}}}
+ try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[1024];int k;while((k=in.read(buf))!=-1){out.write(buf,0,k);if(out.size()>16384)throw new IOException("payload");}JSONObject j=new JSONObject(out.toString("UTF-8"));if("marine-instruments-1".equals(j.optString("protocol"))){long uptime=j.optLong("uptime_ms",-1);if(uptime>=0 && uptime!=lastUptime){lastUptime=uptime;snapshot=new Snapshot(j,android.os.SystemClock.elapsedRealtime());}}}
  }catch(Exception ignored){}finally{if(c!=null)c.disconnect();}}
  @Override protected void onDestroy(){running=false;if(worker!=null)worker.shutdownNow();super.onDestroy();}
  class Gauge extends View {
@@ -81,7 +82,7 @@ public class MainActivity extends Activity {
  if(Double.isFinite(heel)){double v=Math.max(-45,Math.min(45,heel));p.setColor(0xff53616e);c.drawCircle(hx(v),hy(v),12,p);p.setColor(Color.WHITE);c.drawCircle(hx(v),hy(v),10,p);}
  }
  void environmentReading(Canvas c,String key,String unit,int decimals,int y){double v=val(key);boolean available=Double.isFinite(v);txt(c,fmt(v,decimals)+" "+unit,240,y,52,available?Color.WHITE:0xffffbb45);if(!available)centered(c,"NO SENSOR DATA",240,y+25,16,0xffffbb45);}
- @Override protected void onDraw(Canvas c){super.onDraw(c);c.drawColor(Color.BLACK);frame=data;fresh=received>0&&android.os.SystemClock.elapsedRealtime()-received<5000;float banner=fresh?0:Math.min(getHeight()/5f,Math.max(32f,32f*getResources().getDisplayMetrics().density));float scale=Math.min(getWidth(),getHeight()-banner)/480f;c.save();c.translate((getWidth()-480*scale)/2,banner+(getHeight()-banner-480*scale)/2);c.scale(scale,scale);sampleDepth();if(page==4)txt(c,names[page],240,29,23,Color.WHITE);
+ @Override protected void onDraw(Canvas c){super.onDraw(c);c.drawColor(Color.BLACK);Snapshot current=snapshot;frame=current.data;long received=current.received;fresh=received>0&&android.os.SystemClock.elapsedRealtime()-received<5000;float banner=fresh?0:Math.min(getHeight()/5f,Math.max(32f,32f*getResources().getDisplayMetrics().density));float scale=Math.min(getWidth(),getHeight()-banner)/480f;c.save();c.translate((getWidth()-480*scale)/2,banner+(getHeight()-banner-480*scale)/2);c.scale(scale,scale);sampleDepth();if(page==4)txt(c,names[page],240,29,23,Color.WHITE);
  if(page<2){String prefix=page==0?"a":"t";wind(c,val(prefix+"wa_deg"),val(prefix+"ws_m_s"));}
  else if(page==2){compass(c);}
  else if(page==3){depth(c);}
