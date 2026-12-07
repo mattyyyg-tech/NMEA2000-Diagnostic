@@ -1,0 +1,26 @@
+package org.marine.companion;
+public class PerformanceTest {
+ static void near(double a,double b){if(!Double.isFinite(a)||Math.abs(a-b)>1e-5)throw new AssertionError(a+" != "+b);}
+ static void check(boolean ok){if(!ok)throw new AssertionError();}
+ public static void main(String[] args){
+  near(ApplesPolar.speed(12,60),7.70);near(ApplesPolar.speed(12,-60),7.70);
+  near(ApplesPolar.speed(11,60),7.56);near(ApplesPolar.beat(12),39.7);near(ApplesPolar.run(20),180);
+  near(ApplesPolar.speed(6,140.7),4.897652);near(ApplesPolar.speed(14,150),7.78);near(ApplesPolar.speed(20,180),8.26);
+  check(Double.isNaN(ApplesPolar.speed(5,60)));check(Double.isNaN(ApplesPolar.speed(6,170)));check(Double.isNaN(ApplesPolar.speed(12,20)));
+  near(ApplesPolar.target(12,60,Double.NaN),20.3);near(ApplesPolar.target(12,-60,Double.NaN),-20.3);
+  near(ApplesPolar.target(12,60,60),20.3);
+  check(Double.isNaN(ApplesPolar.target(25,60,60)));
+  HeelLearning h=new HeelLearning();String k=HeelLearning.condition(0,12,60,false);
+  for(int i=0;i<100;i++)h.sample(k,-10,6.5);
+  check(Double.isNaN(h.target(k)));
+  for(int i=0;i<100;i++)h.sample(k,-15,7.0);
+  near(h.target(k),15);
+  check(Double.isNaN(h.target(HeelLearning.condition(1,12,60,false))));
+  check(Double.isNaN(h.target(HeelLearning.condition(0,12,60,true))));
+  check(Double.isNaN(h.target(HeelLearning.condition(0,12,-60,false))));
+  HeelLearning restored=new HeelLearning();restored.decode(h.encode());near(restored.target(k),15);
+  HeelLearning unstable=new HeelLearning();for(int i=0;i<300;i++)unstable.sample(k,15,i%2==0?4:8);
+  check(Double.isNaN(unstable.target(k)));
+  System.out.println("Polar interpolation, VMG, and heel-learning checks passed.");
+ }
+}
