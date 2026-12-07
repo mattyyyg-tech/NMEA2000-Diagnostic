@@ -24,6 +24,14 @@ public final class ApplesPolar {
  if(a<52){double t=(a-lo)/(52-lo);a0=lerp(ROWS[i][1],52,t);a1=lerp(ROWS[i+1][1],52,t);}
  else if(a>135){double t=(a-135)/(hi-135);a0=lerp(135,ROWS[i][19],t);a1=lerp(135,ROWS[i+1][19],t);}
  return lerp(row(i,a0),row(i+1,a1),f);}
+ /** Actual speed divided by predicted speed at the same wind angle and speed.
+  * Above 100% is valid; missing or unsupported data must not produce a percentage. */
+ public static double percent(double w,double a,double actual){
+  double target=speed(w,a);
+  if(!Double.isFinite(actual)||actual<0||!Double.isFinite(target)||target<=0)return Double.NaN;
+  double result=100*actual/target;
+  return Double.isFinite(result)?result:Double.NaN;
+ }
  public static double beat(double w){int i=bracket(w);return i<0?Double.NaN:edge(i,fraction(i,w),1);}
  /** Apparent angle at the published optimum beat, using predicted boat speed through water. */
  public static double apparentBeat(double w){
