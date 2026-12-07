@@ -3,6 +3,14 @@ public class PerformanceTest {
  static void near(double a,double b){if(!Double.isFinite(a)||Math.abs(a-b)>1e-5)throw new AssertionError(a+" != "+b);}
  static void check(boolean ok){if(!ok)throw new AssertionError();}
  public static void main(String[] args){
+  near(ApplesPolar.percent(12,60,7.70),100);
+  near(ApplesPolar.percent(12,-60,6.16),80);
+  near(ApplesPolar.percent(12,60,8.47),110);
+  near(ApplesPolar.percent(12,60,0),0);
+  check(Double.isNaN(ApplesPolar.percent(12,60,Double.NaN)));
+  check(Double.isNaN(ApplesPolar.percent(12,60,-1)));
+  check(Double.isNaN(ApplesPolar.percent(22,60,7)));
+  check(Double.isNaN(ApplesPolar.percent(12,20,7)));
   near(ApplesPolar.speed(12,60),7.70);near(ApplesPolar.speed(12,-60),7.70);
   near(ApplesPolar.speed(11,60),7.56);near(ApplesPolar.beat(12),39.7);near(ApplesPolar.run(20),180);
   near(ApplesPolar.speed(6,140.7),4.897652);near(ApplesPolar.speed(14,150),7.78);near(ApplesPolar.speed(20,180),8.26);
