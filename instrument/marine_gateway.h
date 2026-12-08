@@ -31,9 +31,16 @@ void gwSend(WiFiUDP& u,uint16_t port,const uint8_t* b,size_t n){
 }
 String gwPayload="{}";
 void gatewayBoot(){
- Preferences p;char ssid[40],pw[20];snprintf(ssid,sizeof ssid,"Marine-%04X",unsigned(ESP.getEfuseMac()&65535));snprintf(pw,sizeof pw,"%08lX%04lX",(unsigned long)esp_random(),(unsigned long)(esp_random()&65535));
+ Preferences p;const char* ssid="Matty G Tech";const char* pw="12345678";
  gwSsid=ssid;gwPass=pw;
- if(p.begin("marinewifi",false)){uint8_t m=p.getUChar("mode",0);gwMode=m<=2?GatewayMode(m):GW_OFF;gwSsid=p.getString("ssid",ssid);gwPass=p.getString("pass",pw);if(!p.isKey("pass")){p.putString("ssid",gwSsid);p.putString("pass",gwPass);}p.end();}
+ gwMode=GW_MASTER;
+ if(p.begin("marinewifi",false)){
+   uint8_t m=p.getUChar("mode",GW_MASTER);gwMode=m<=2?GatewayMode(m):GW_MASTER;
+   if(gwMode==GW_CLIENT){gwSsid=p.getString("ssid",ssid);gwPass=p.getString("pass",pw);}
+   else {if(p.getString("ssid","")!=ssid)p.putString("ssid",ssid);if(p.getString("pass","")!=pw)p.putString("pass",pw);}
+   if(!p.isKey("mode"))p.putUChar("mode",gwMode);
+   p.end();
+ }
  if(gwMode==GW_MASTER){gwQueue=xQueueCreate(32,sizeof(GwQueued));WiFi.mode(WIFI_AP);gwReady=gwQueue&&WiFi.softAP(gwSsid.c_str(),gwPass.c_str(),6,0,4);if(gwReady){gwWeb.on("/data.json",HTTP_GET,[]{gwWeb.sendHeader("Cache-Control","no-store");gwWeb.send(200,"application/json",gwPayload);});gwWeb.on("/",HTTP_GET,[]{gwWeb.send(200,"text/html","<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Marine instruments</title><style>body{background:#080a0b;color:white;font:24px Arial}pre{white-space:pre-wrap;font-size:18px}</style><h2>Marine instruments</h2><p>Read-only live data (SI units and degrees)</p><pre id=d>Waiting</pre><script>async function f(){try{let r=await fetch('/data.json',{cache:'no-store'});if(!r.ok)throw 0;document.getElementById('d').textContent=JSON.stringify(await r.json(),null,2)}catch(e){document.getElementById('d').textContent='DATA LOST'}setTimeout(f,1000)}f()</script>");});gwWeb.begin();}}
  else if(gwMode==GW_CLIENT){WiFi.mode(WIFI_STA);WiFi.setAutoReconnect(true);WiFi.begin(gwSsid.c_str(),gwPass.c_str());}
  else WiFi.mode(WIFI_OFF);
@@ -57,10 +64,10 @@ void gatewayPublish(uint32_t now,const Nav& n,float mag,float aws,float awa,floa
  if(!cal&&localHeadingValid(now)&&imuQuality==3)a.flags|=1;if(!cal&&gyroSeen&&now-gyroStamp<350)a.flags|=2;if(envSeen&&now-envStamp<5000)a.flags|=4;
  a.quality=imuQuality;a.h=imuHeading;a.heel=heel;a.pitch=pitch;a.rot=rot;a.p=pressure;a.t=temp;a.rh=humidity;gwSend(gwUdp,GW_RAW,(uint8_t*)&a,sizeof a);
  // JSON uses explicit units and null for missing data; never pretend COG is heading.
- StaticJsonDocument<1536> j; j["protocol"]="marine-instruments-1";j["uptime_ms"]=now;j["heading_reference"]="magnetic";j["calibrating"]=cal;
+ StaticJsonDocument<2048> j; j["protocol"]="marine-instruments-1";j["uptime_ms"]=now;j["heading_reference"]="magnetic";j["calibrating"]=cal;
  auto put=[&](const char* key,float v){if(isfinite(v))j[key]=v;else j[key]=nullptr;};
  put("heading_deg",cal|| (localHeadingValid(now)&&imuQuality<3)?NAN:mag);put("heel_deg",a.flags&1?heel:NAN);put("pitch_deg",a.flags&1?pitch:NAN);put("rot_deg_s",a.flags&2?rot:NAN);
- put("aws_m_s",aws);put("awa_deg",awa);put("tws_m_s",cal?NAN:tws);put("twa_deg",cal?NAN:twa);put("sog_m_s",sog);put("cog_true_deg",fresh(n.gps,now)&&n.gps.c==0?n.gps.a:NAN);
+ put("aws_m_s",aws);put("awa_deg",awa);put("tws_m_s",cal?NAN:tws);put("twa_deg",cal?NAN:twa);put("sog_m_s",sog);put("stw_m_s",fresh(n.waterSpeed,now)?n.waterSpeed.a:NAN);j["true_wind_estimated"]=trueWindEstimated;put("cog_true_deg",fresh(n.gps,now)&&n.gps.c==0?n.gps.a:NAN);
  put("latitude_deg",fresh(n.position,now)?n.position.a:NAN);put("longitude_deg",fresh(n.position,now)?n.position.b:NAN);put("depth_transducer_m",fresh(n.depth,now)?n.depth.a:NAN);
  put("waypoint_bearing_deg",fresh(n.waypoint,now)?n.waypoint.a:NAN);j["waypoint_reference"]=fresh(n.waypoint,now)?(n.waypoint.b==0?"true":"magnetic"):"unknown";
  put("pressure_hpa",a.flags&4?pressure:NAN);put("temperature_c",a.flags&4?temp:NAN);put("humidity_pct",a.flags&4?humidity:NAN);
@@ -68,7 +75,7 @@ void gatewayPublish(uint32_t now,const Nav& n,float mag,float aws,float awa,floa
 }
 void gwClose(lv_event_t*){if(gwPanel){lv_obj_del(gwPanel);gwPanel=nullptr;gwKeyboard=nullptr;}}
 void gwSave(lv_event_t*){
- int m=lv_dropdown_get_selected(gwModeChoice);String ssid=lv_textarea_get_text(gwSsidField),pw=lv_textarea_get_text(gwPassField);
+ int m=lv_dropdown_get_selected(gwModeChoice);String ssid=lv_textarea_get_text(gwSsidField),pw=lv_textarea_get_text(gwPassField);if(m!=GW_CLIENT){ssid="Matty G Tech";pw="12345678";}
  if(m&&(!ssid.length()||ssid.length()>32||pw.length()<8||pw.length()>63)){lv_label_set_text(gwStatus,"SSID 1-32; password 8-63");return;}
  Preferences p;if(!p.begin("marinewifi",false)){lv_label_set_text(gwStatus,"SETTINGS SAVE FAILED");return;}
  bool ok=p.putString("ssid",ssid)>0&&p.putString("pass",pw)>0&&p.putUChar("mode",m)==1;p.end();
