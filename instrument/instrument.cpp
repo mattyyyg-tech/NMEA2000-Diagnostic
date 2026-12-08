@@ -578,18 +578,28 @@ void buildFourMetrics(){
    fourUnits[i]=text(p,units[i],&inter_16,x,y+208,colors[i]);
  }
  // percentage gets its own line of pixels in the speed tile, not over the other readings.
- fourPct=text(p,"--%",&inter_24,120,171,AndroidPalette::speed);
+ fourPct=text(p,"--%",&inter_24,193,115,AndroidPalette::speed);
  for(int i=0;i<2;i++){auto d=lv_obj_create(p);lv_obj_remove_style_all(d);lv_obj_set_pos(d,i?8:239,i?239:8);lv_obj_set_size(d,i?464:2,i?2:464);lv_obj_set_style_bg_opa(d,LV_OPA_COVER,0);themed(d,0x404040,true);lv_obj_clear_flag(d,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);}
 }
 void renderFourMetrics(float sog,float aws,float heading,bool magnetic,float raw){
  char b[48];
- if(isfinite(sog))snprintf(b,sizeof b,"%.1f",sog*KNOTS);else strcpy(b,"--");fourSet(fourValues[0],b,120,102,&inter_72,226);
+ if(isfinite(sog))snprintf(b,sizeof b,"%.1f",sog*KNOTS);else strcpy(b,"--");
+ char pct[32];polarPerformanceText(pct,sizeof pct);
+ // Fit the primary reading and a smaller right-hand percentage as one centered group.
+ lv_label_set_text(fourValues[0],b);lv_label_set_text(fourPct,pct);
+ lv_obj_set_style_text_font(fourPct,&inter_24,0);lv_obj_update_layout(fourPct);
+ if(lv_obj_get_width(fourPct)>76){lv_obj_set_style_text_font(fourPct,&inter_16,0);lv_obj_update_layout(fourPct);}
+ int pw=lv_obj_get_width(fourPct),gap=6;
+ fourSet(fourValues[0],b,120,115,&inter_72,226-pw-gap);
+ int sw=lv_obj_get_width(fourValues[0]),left=(240-sw-gap-pw)/2;
+ fourPosition(fourValues[0],left+sw/2,115);
+ fourPosition(fourPct,left+sw+gap+pw/2,115);
  if(isfinite(aws))snprintf(b,sizeof b,"%.1f",aws*KNOTS);else strcpy(b,"--");fourSet(fourValues[1],b,360,115,&inter_72,226);
  if(isfinite(heading))snprintf(b,sizeof b,"%03d",int(lroundf(wrap(heading)))%360);else strcpy(b,"--");fourSet(fourValues[2],b,120,355,&inter_72,226);
  float clearance=isfinite(raw)&&offsetSet?raw+offsetTenths*.1f:NAN;
  if(isfinite(clearance))snprintf(b,sizeof b,"%.1f",clearance);else strcpy(b,"--");fourSet(fourValues[3],b,360,355,&inter_72,226);
  lv_obj_set_style_text_color(fourValues[3],lv_color_hex(tint(isfinite(clearance)&&clearance<=1?AndroidPalette::shallow:AndroidPalette::depth)),0);
- polarPerformanceText(b,sizeof b);fourSet(fourPct,b,120,169,&inter_24,226);
+ 
  lv_label_set_text(fourUnits[0],isfinite(polarPct)?(polarWaterBasis?"kn | STW POLAR":"kn | GPS EST."):polarReason);fourPosition(fourUnits[0],120,208);
  lv_label_set_text(fourUnits[2],isfinite(heading)?(magnetic?"MAGNETIC / deg":"TRUE / deg"):"HEADING LOST");fourPosition(fourUnits[2],120,448);
  lv_label_set_text(fourUnits[3],!offsetSet?"SET KEEL OFFSET":isfinite(clearance)&&clearance<=1?"SHALLOW / m":"metres");fourPosition(fourUnits[3],360,448);
