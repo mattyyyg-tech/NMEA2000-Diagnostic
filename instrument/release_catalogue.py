@@ -12,6 +12,7 @@ known={
  '0.16':'cc338fb2335f893710930892845e8c5e8d9ed91a0ae3d873e425544e76e3ecd1',
 }
 descriptions={
+ '0.26':'PSRAM working buffers, on-demand AIS details, SD polar archives and expanded memory diagnostics.',
  '0.25':'Three-second hold of last valid depth on numerical dashboard; invalid samples do not extend hold.',
  '0.24':'Foreground steering markers, true-wind and waypoint diagnostics, full-size speed with performance percentage below.',
  '0.23':'Four-quadrant numerical dashboard with compact polar percentage beside speed; clean compass and single moving waypoint VMG marker.',
