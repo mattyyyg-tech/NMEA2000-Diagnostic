@@ -36,7 +36,7 @@ namespace {
 constexpr float RAD=0.017453292519943295f, KNOTS=1.94384449f;
 constexpr int C=240, W=480;
 struct Sample { float a=NAN,b=NAN,c=NAN; uint32_t at=0; bool valid=false; };
-struct Nav { Sample wind,gps,heading,variation,position,depth,lastGoodDepth,waterSpeed,waypoint;uint32_t windPackets=0,apparentPackets=0,windLastAt=0;uint8_t windReference=255;float waypointLat=NAN,waypointLon=NAN;uint32_t waypointPackets=0; };
+struct Nav { Sample wind,windTrueBoat,windTrueWater,gps,heading,variation,position,depth,lastGoodDepth,waterSpeed,waypoint;uint32_t windPackets=0,apparentPackets=0,windLastAt=0;uint8_t windReference=255;float waypointLat=NAN,waypointLon=NAN;uint32_t waypointPackets=0; };
 Nav live;
 uint32_t lastEngineRun=0;bool engineRunSeen=false;
 portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
@@ -127,7 +127,7 @@ void mountChange(lv_event_t* e){mountYaw=lv_dropdown_get_selected(lv_event_get_t
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY SETTINGS · V0.23",&inter_24,240,24);
+ text(controls,"DISPLAY SETTINGS · V0.24",&inter_24,240,24);
  text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
  char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);
@@ -543,7 +543,8 @@ void marine_wifi_forward(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const ui
 // A single snapshot protects paired angles/speeds and timestamps across cores.
 void instrument_receive(uint32_t p,const uint8_t* b,int len){
  portENTER_CRITICAL(&mux);
- if(p==130306){auto w=decodeWind130306(b,len);live.windPackets++;live.windReference=w.reference;live.windLastAt=millis();if(w.apparent){live.apparentPackets++;store(live.wind,w.speed,w.angle,0,isfinite(w.speed)||isfinite(w.angle));}}
+ if(p==130306){auto w=decodeWind130306(b,len);live.windPackets++;live.windReference=w.reference;live.windLastAt=millis();if(w.apparent){live.apparentPackets++;store(live.wind,w.speed,w.angle,0,isfinite(w.speed)||isfinite(w.angle));}
+ else if(w.reference==3||w.reference==4){auto t=decodeRelativeTrueWind130306(b,len);auto& dst=t.reference==4?live.windTrueWater:live.windTrueBoat;store(dst,t.speed,t.angle,0,isfinite(t.speed)&&isfinite(t.angle));}}
  else if(p==129284){auto w=decode129284(b,len);live.waypointPackets++;live.waypointLat=w.lat;live.waypointLon=w.lon;store(live.waypoint,w.bearing,w.ref,0,w.valid);}
  else if(p==129283&&len>=2&&((b[1]>>6)&3)==1){live.waypoint.valid=false;live.waypointLat=live.waypointLon=NAN;}
  else if(p==127250&&len>=8){auto h=u16(b+1);int16_t v=int16_t(u16(b+5));unsigned ref=b[7]&3;store(live.heading,h*.0001f/RAD,ref,v<32766? v*.0001f/RAD:NAN,angleOK(h)&&ref<=1);}
@@ -632,24 +633,38 @@ void instrument_poll(){
  float tws=NAN,twa=NAN;const char* why="";bool stationary=stationaryWind.update(now,isfinite(s)?s*KNOTS:NAN);trueWindEstimated=false;
  if(!windPair)why="NO WIND DATA";
  else if(stationary){tws=aws;twa=awa;trueWindEstimated=true;why="STATIONARY ESTIMATE";}
- else if(!isfinite(h))why="NO HEADING";
- else if(!isfinite(s)||(!isfinite(c)&&s>=.05f))why="NO GPS COURSE";
+ else if(!isfinite(h)&&!(isfinite(mag)&&fresh(n.gps,now)&&n.gps.c==1&&isfinite(n.gps.a)))why="NO HEADING REFERENCE";
+ else if(!isfinite(s)||(!isfinite(c)&&!(isfinite(mag)&&fresh(n.gps,now)&&n.gps.c==1&&isfinite(n.gps.a))&&s>=.05f))why="NO GPS COURSE";
  else {
-  float gx=s>=.05f?s*cosf(c*RAD):0,gy=s>=.05f?s*sinf(c*RAD):0;
-  float x=aws*cosf((h+awa)*RAD)-gx,y=aws*sinf((h+awa)*RAD)-gy;
-  tws=hypotf(x,y);if(tws>=.01f)twa=wrap(atan2f(y,x)/RAD-h);
+  // If true heading/COG cannot be formed, use matching magnetic references only.
+  float hh=h,cc=c;
+  if((!isfinite(hh)||!isfinite(cc))&&isfinite(mag)&&fresh(n.gps,now)&&n.gps.c==1&&isfinite(n.gps.a)){hh=mag;cc=n.gps.a;}
+  float gx=s>=.05f?s*cosf(cc*RAD):0,gy=s>=.05f?s*sinf(cc*RAD):0;
+  float x=aws*cosf((hh+awa)*RAD)-gx,y=aws*sinf((hh+awa)*RAD)-gy;
+  tws=hypotf(x,y);if(tws>=.01f)twa=wrap(atan2f(y,x)/RAD-hh);
+ }
+ // Use received true wind when GPS-derived true wind is unavailable.
+ if((!isfinite(tws)||!isfinite(twa)||trueWindEstimated)&&fresh(n.windTrueWater,now)){
+  tws=n.windTrueWater.a;twa=n.windTrueWater.b;why="";trueWindEstimated=false;
+ }else if((!isfinite(tws)||!isfinite(twa)||trueWindEstimated)&&fresh(n.windTrueBoat,now)){
+  tws=n.windTrueBoat.a;twa=n.windTrueBoat.b;why="";trueWindEstimated=false;
  }
  gatewayPublish(now,n,mag,aws,awa,tws,twa,s);
  polarTarget=polarPct=polarActual=polarWind=polarAngle=guidanceWind=guidanceAngle=NAN;polarWaterBasis=false;
  polarReason="NO LIVE WIND / SPEED";
  if(swing.phase==CompassSwing::Idle){
    double pw=tws*KNOTS,pa=twa,actual=s*KNOTS;
-   if(windPair&&fresh(n.waterSpeed,now)&&isfinite(n.waterSpeed.a)&&n.waterSpeed.a>=0){
+   if(fresh(n.windTrueWater,now)&&fresh(n.waterSpeed,now)&&isfinite(n.waterSpeed.a)&&n.waterSpeed.a>=0){
+     pw=n.windTrueWater.a*KNOTS;pa=n.windTrueWater.b;actual=n.waterSpeed.a*KNOTS;polarWaterBasis=true;
+   }else if(windPair&&fresh(n.waterSpeed,now)&&isfinite(n.waterSpeed.a)&&n.waterSpeed.a>=0){
      double stw=n.waterSpeed.a,wx=aws*cosf(awa*RAD)-stw,wy=aws*sinf(awa*RAD);
      pw=hypot(wx,wy)*KNOTS;pa=atan2(wy,wx)/RAD;actual=stw*KNOTS;polarWaterBasis=true;
    }
    polarActual=actual;polarWind=pw;polarAngle=pa;
    guidanceWind=pw;guidanceAngle=pa;
+   // A network-supplied relative true-wind pair is sufficient for steering advice even without speed data.
+   if(!polarWaterBasis&&fresh(n.windTrueWater,now)){guidanceWind=n.windTrueWater.a*KNOTS;guidanceAngle=n.windTrueWater.b;}
+   else if(!polarWaterBasis&&fresh(n.windTrueBoat,now)){guidanceWind=n.windTrueBoat.a*KNOTS;guidanceAngle=n.windTrueBoat.b;}
    if(!isfinite(guidanceWind)&&windPair&&isfinite(s)&&s*KNOTS<.7){guidanceWind=aws*KNOTS;guidanceAngle=awa;}
    polarTarget=ApplesPolar::speed(pw,pa);
    if(motor)polarReason="ENGINE RUNNING";
