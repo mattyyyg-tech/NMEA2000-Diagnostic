@@ -2,7 +2,7 @@
 lv_obj_t *perfValues[5]={},*perfBars[5]={},*perfInfo=nullptr;
 uint32_t perfLast=0;
 void buildV013(){
- auto p=pages[9];text(p,"SYSTEM PERFORMANCE",&inter_24,240,28);text(p,"LIVE · V0.23",&inter_16,240,54,0xaebbc7);
+ auto p=pages[9];text(p,"SYSTEM PERFORMANCE",&inter_24,240,28);text(p,"LIVE · V0.24",&inter_16,240,54,0xaebbc7);
  const char* n[]={"INTERNAL HEAP","PSRAM","APP PARTITION","UI UPDATE TIME","MIN. INTERNAL FREE"};
  for(int i=0;i<5;i++){int y=86+i*60;auto l=text(p,n[i],&inter_16,240,y);lv_obj_align(l,LV_ALIGN_TOP_LEFT,20,y-11);perfValues[i]=text(p,"--",&inter_24,240,y);lv_obj_align(perfValues[i],LV_ALIGN_TOP_RIGHT,-20,y-15);perfBars[i]=lv_bar_create(p);lv_obj_set_size(perfBars[i],440,14);lv_obj_set_pos(perfBars[i],20,y+17);lv_bar_set_range(perfBars[i],0,100);lv_obj_set_style_bg_color(perfBars[i],lv_color_hex(0x29323a),LV_PART_MAIN);lv_obj_set_style_bg_color(perfBars[i],lv_color_hex(0x55e47d),LV_PART_INDICATOR);lv_obj_clear_flag(perfBars[i],LV_OBJ_FLAG_CLICKABLE);}
  perfInfo=text(p,"--",&inter_16,240,409);text(p,"CPU / LCD FPS NOT MEASURED",&inter_16,240,454,0xaebbc7);
