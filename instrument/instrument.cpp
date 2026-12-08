@@ -62,8 +62,10 @@ void polarPerformanceText(char* b,size_t size){
  else snprintf(b,size,"~%.0f%%",polarPct);
 }
 uint32_t tint(uint32_t c){unsigned r=c>>16&255,g=c>>8&255,b=c&255;if(!paletteMode)return c;if(paletteMode==1)return ((r*65/100)<<16)|((g*65/100)<<8)|(b*65/100);unsigned v=(r*30+g*59+b*11)/100;return ((v*85/100)<<16)|((v*53/100)<<8)|(v*15/100);}
-struct Styled {lv_obj_t* o;uint32_t c;bool bg;};Styled styled[1200];size_t styledCount=0;
-void themed(lv_obj_t* o,uint32_t c,bool bg=false){if(styledCount<1200)styled[styledCount++]={o,c,bg};if(bg)lv_obj_set_style_bg_color(o,lv_color_hex(tint(c)),0);else lv_obj_set_style_text_color(o,lv_color_hex(tint(c)),0);}
+struct Styled {lv_obj_t* o;uint32_t c;bool bg;};Styled* styled=nullptr;size_t styledCount=0;
+// Non-DMA, long-lived buffers only. Never consume scarce internal heap for a large optional buffer.
+template<class T> T* psArray(size_t count){return static_cast<T*>(heap_caps_calloc(count,sizeof(T),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));}
+void themed(lv_obj_t* o,uint32_t c,bool bg=false){if(styled&&styledCount<1200)styled[styledCount++]={o,c,bg};if(bg)lv_obj_set_style_bg_color(o,lv_color_hex(tint(c)),0);else lv_obj_set_style_text_color(o,lv_color_hex(tint(c)),0);}
 void recolor(){for(size_t i=0;i<styledCount;i++){auto e=styled[i];if(e.bg)lv_obj_set_style_bg_color(e.o,lv_color_hex(tint(e.c)),0);else lv_obj_set_style_text_color(e.o,lv_color_hex(tint(e.c)),0);}}
 float smooth(float prev,float v,float dt,bool angle){if(!isfinite(v))return NAN;if(!isfinite(prev)||!dampingTenths)return v;float d=angle?remainderf(v-prev,360):v-prev;return prev+d*dt/(dt+dampingTenths*.1f);}
 
@@ -128,7 +130,7 @@ void mountChange(lv_event_t* e){mountYaw=lv_dropdown_get_selected(lv_event_get_t
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY SETTINGS · V0.25",&inter_24,240,24);
+ text(controls,"DISPLAY SETTINGS · V0.26",&inter_24,240,24);
  text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
  char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);
@@ -144,7 +146,7 @@ void buildControls(){
 // consistently reprojects the entire visible history. No network offset is added.
 constexpr int GW=410, GH=122, HIST=1204;
 struct DepthPoint {uint32_t at;float raw;};
-DepthPoint history[HIST]={};unsigned histNext=0,histCount=0;
+DepthPoint* history=nullptr;unsigned histNext=0,histCount=0;
 uint32_t lastDepthSample=0,lastGraphDraw=0;
 int offsetTenths=0,draftOffset=0,historyMinutes=3,draftMinutes=3;
 bool offsetSet=false;
@@ -216,7 +218,7 @@ void buildSpeedDepth(){
  graphInfo=text(p,"3 min | Auto range",&inter_16,240,470,0xa1b5c9);
 }
 void captureDepth(uint32_t now,float raw){
- if(histCount&&uint32_t(now-lastDepthSample)<500)return;
+ if(!history||(histCount&&uint32_t(now-lastDepthSample)<500))return;
  lastDepthSample=now;history[histNext]={now,raw};histNext=(histNext+1)%HIST;if(histCount<HIST)histCount++;
 }
 void renderDepth(uint32_t now,float sog,float raw,bool held,uint32_t age){
@@ -279,7 +281,7 @@ void renderDepth(uint32_t now,float sog,float raw,bool held,uint32_t age){
 constexpr int PB=8, PA=36, PW=460, PH=306, PCX=230, PCY=153, PR=139;
 struct PolarBin {uint32_t n;float mean;float best;};
 struct PolarData {uint32_t magic;PolarBin bins[2][PB][PA];};
-PolarData polar={};
+PolarData* polar=nullptr;
 constexpr uint32_t POLAR_MAGIC=0x504f4c31;
 const uint32_t polarColors[PB]={0x8bb5ff,0x00d7f0,0x45e58e,0xe7ed52,0xffad46,0xff737b,0xd9a0ff,0xffffff};
 struct PolarWindow {float w=0,a=0,v=0,sumW=0,sumSin=0,sumCos=0,sumV=0;unsigned count=0;uint32_t since=0;};
@@ -291,7 +293,8 @@ lv_color_t* polarPixels=nullptr;
 // One active rig in RAM. Each rig is stored separately as compact centiknot bins.
 struct CompactPolarBin {uint16_t n,mean,best;};
 struct CompactPolar {uint32_t magic;CompactPolarBin bins[2][PB][PA];};
-static CompactPolar compactPolar;
+static CompactPolar* compactPolar=nullptr;
+static PolarData* polarLoadScratch=nullptr;
 constexpr uint32_t RIG_MAGIC=0x52494731;
 int activeRig=-1,draftHead=0,draftMain=0;
 const char* headsails[]={"No. 1","No. 2","No. 3","Asymmetric"};
@@ -305,23 +308,25 @@ void rigName(char* b,size_t len,int rig){
 }
 bool persistPolar(){
  if(!polarDirty)return true;
+ if(!polar||!compactPolar)return false;
  Preferences p;if(!p.begin("sailpolar",false)){polarSaveError=true;return false;}
  bool ok=false;
  if(activeRig>=0){
-  compactPolar.magic=RIG_MAGIC;
+  compactPolar->magic=RIG_MAGIC;
   for(int m=0;m<2;m++)for(int w=0;w<PB;w++)for(int j=0;j<PA;j++){
-   auto z=polar.bins[m][w][j];auto& q=compactPolar.bins[m][w][j];
+   auto z=polar->bins[m][w][j];auto& q=compactPolar->bins[m][w][j];
    q.n=uint16_t(z.n>65535u?65535u:z.n);
    q.mean=uint16_t(lroundf(z.mean*100));q.best=uint16_t(lroundf(z.best*100));
   }
   char key[12];rigKey(key,activeRig);
-  ok=p.putBytes(key,&compactPolar,sizeof compactPolar)==sizeof compactPolar;
+  ok=p.putBytes(key,compactPolar,sizeof *compactPolar)==sizeof *compactPolar;
  }
  p.end();
  polarSaveError=!ok;if(ok)polarDirty=false;return ok;
 }
 bool loadRig(int rig){
- static PolarData next;next={};next.magic=POLAR_MAGIC;Preferences p;
+ if(!polar||!compactPolar||!polarLoadScratch)return false;
+ auto& next=*polarLoadScratch;next={};next.magic=POLAR_MAGIC;Preferences p;
  if(!p.begin("sailpolar",false))return false;
  bool ok=true;
  if(rig<0){
@@ -331,20 +336,20 @@ bool loadRig(int rig){
  }else{
   char key[12];rigKey(key,rig);size_t len=p.getBytesLength(key);
   if(len){
-   ok=len==sizeof compactPolar&&p.getBytes(key,&compactPolar,sizeof compactPolar)==sizeof compactPolar&&compactPolar.magic==RIG_MAGIC;
+   ok=len==sizeof *compactPolar&&p.getBytes(key,compactPolar,sizeof *compactPolar)==sizeof *compactPolar&&compactPolar->magic==RIG_MAGIC;
    if(ok)for(int m=0;m<2;m++)for(int w=0;w<PB;w++)for(int j=0;j<PA;j++){
-    auto q=compactPolar.bins[m][w][j];auto& z=next.bins[m][w][j];
+    auto q=compactPolar->bins[m][w][j];auto& z=next.bins[m][w][j];
     if(q.n&&q.mean<=q.best&&q.best<=4000){z.n=q.n;z.mean=q.mean*.01f;z.best=q.best*.01f;}
    }
   }
  }
  p.end();if(!ok)return false;
  for(auto& mode:next.bins)for(auto& band:mode)for(auto& z:band)if(z.n>100000000u||!isfinite(z.mean)||!isfinite(z.best)||z.mean<0||z.best<z.mean||z.best>40)z={};
- polar=next;activeRig=rig;polarDirty=false;polarSaveError=false;return true;
+ *polar=next;activeRig=rig;polarDirty=false;polarSaveError=false;return true;
 }
 void loadPolar(){
  // Require explicit sail selection after boot: yesterday's sail plan may differ.
- if(!loadRig(-1)){polar={};polar.magic=POLAR_MAGIC;polarSaveError=true;}
+ if(!loadRig(-1)){if(polar){*polar={};polar->magic=POLAR_MAGIC;}polarSaveError=true;}
 }
 void updateWardrobe(){
  for(int i=0;i<4;i++)lv_obj_set_style_bg_color(headButtons[i],lv_color_hex(i==draftHead?0x078da7:0x263c50),0);
@@ -394,10 +399,10 @@ void polarLog(uint32_t now,int mode,float w,float a,float v){
  if(fclose(f)!=0)ok=false;polarSdError=!ok;
 }
 void acceptPolar(uint32_t now,int mode,float w,float a,float v){
- if(activeRig<0)return;
+ if(!polar||activeRig<0)return;
  int band=int(lroundf(w/4))-1;if(band<0||band>=PB)return;
  int sector=int(lroundf(wrap(a)/10))%PA;
- auto& z=polar.bins[mode][band][sector];
+ auto& z=polar->bins[mode][band][sector];
  if(z.n<65535u)z.n++;z.mean+=(v-z.mean)/float(z.n);z.best=fmaxf(z.best,v);polarDirty=true;
  polarLog(now,mode,w,a,v);
 }
@@ -447,7 +452,7 @@ void drawPolar(uint32_t now,const char* status){
  if(polarLastDraw&&now-polarLastDraw<1000)return;polarLastDraw=now;
  lv_label_set_text(polarStatus,status);center(polarStatus,42);
  float maximum=0;uint64_t count=0;
- for(auto& band:polar.bins[polarMode])for(auto& z:band){count+=z.n;if(z.n)maximum=fmaxf(maximum,z.mean);}
+ if(polar)for(auto& band:polar->bins[polarMode])for(auto& z:band){count+=z.n;if(z.n)maximum=fmaxf(maximum,z.mean);}
  float scale=fmaxf(12,ceilf(maximum/4)*4);float step=scale/4;
  char b[64];snprintf(b,sizeof b,"Apples II ORC STW | Rings %.0f kn",step);lv_label_set_text(polarScaleLabel,b);center(polarScaleLabel,367);
  snprintf(b,sizeof b,"%llu samples | %s",(unsigned long long)count,polarSaveError?"SAVE ERROR":!SD_IsMounted()?"flash only":polarSdError?"SD ERROR":"SD + flash");lv_label_set_text(polarCount,b);center(polarCount,421);
@@ -473,10 +478,10 @@ void drawPolar(uint32_t now,const char* status){
      }
    }
  }
- for(int w=0;w<PB;w++){
+ if(polar)for(int w=0;w<PB;w++){
    auto col=lv_color_hex(tint(0xffffff));
   for(int a=0;a<PA;a++){
-   auto z=polar.bins[polarMode][w][a];if(!z.n)continue;
+   auto z=polar->bins[polarMode][w][a];if(!z.n)continue;
    float angle=a*10*RAD,r=z.mean*PR/scale;
    int x=PCX+int(r*sinf(angle)),y=PCY-int(r*cosf(angle));
    // Only connect adjacent measured sectors; never invent missing angles.
@@ -601,6 +606,7 @@ void renderFourMetrics(float sog,float aws,float heading,bool magnetic,float raw
  lv_label_set_text(fourUnits[3],!offsetSet?"SET KEEL OFFSET":isfinite(clearance)&&clearance<=1?"SHALLOW / m":"metres");fourPosition(fourUnits[3],360,448);
 }
 void instrument_begin(){
+ styled=psArray<Styled>(1200);history=psArray<DepthPoint>(HIST);polar=psArray<PolarData>(1);compactPolar=psArray<CompactPolar>(1);polarLoadScratch=psArray<PolarData>(1);
  WiFi.persistent(false);WiFi.softAPdisconnect(true);WiFi.disconnect(true);WiFi.mode(WIFI_OFF);
  {Preferences p;if(p.begin("winddisplay",true)){brightness=p.getUChar("brightness",100);p.end();}if(brightness<5||brightness>100)brightness=100;}Set_Backlight(brightness);buzzer_mode=1;{Preferences p;if(p.begin("v013display",true)){paletteMode=p.getUChar("palette",0);distanceMode=p.getBool("distance",false);dampingTenths=p.getUChar("damping",4);noGo=p.getUChar("nogo",35);polarAutoNoGo=p.getBool("autoVMG",true);mountYaw=p.getUChar("mount",0);p.end();}if(paletteMode>2)paletteMode=0;if(noGo<25||noGo>60)noGo=35;if(dampingTenths>20)dampingTenths=4;if(mountYaw>7)mountYaw=0;}
  for(int i=0;i<PAGE_COUNT;i++){pages[i]=lv_obj_create(NULL);lv_obj_clear_flag(pages[i],LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);lv_obj_add_flag(pages[i],LV_OBJ_FLAG_CLICKABLE);lv_obj_set_style_bg_color(pages[i],lv_color_black(),0);lv_obj_set_style_bg_opa(pages[i],LV_OPA_COVER,0);lv_obj_set_style_pad_all(pages[i],0,0);lv_obj_add_event_cb(pages[i],gesture,LV_EVENT_GESTURE,nullptr);}
