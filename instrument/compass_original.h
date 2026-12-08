@@ -92,7 +92,8 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
   if(!isfinite(bt)&&isfinite(bm)&&isfinite(v))bt=convertBearing(bm,1,0,v);
   if(!isfinite(bt)&&fresh(n.position,now))bt=geoBearing(n.position.a,n.position.b,n.waypointLat,n.waypointLon);
  }
- auto mode=chooseRose(mag,trueH,bt,bm,v);
+ // Prefer an available same-reference heading if converting the waypoint would require missing variation.
+ auto mode=(wp&&!isfinite(v)&&isfinite(bt)&&!isfinite(bm)&&isfinite(trueH))?RoseMode{true,0,roseWrap(trueH)}:chooseRose(mag,trueH,bt,bm,v);
  bool haveHeading=mode.headingUp,magnetic=mode.ref==1,haveHeel=att&&isfinite(displayHeel);
  float h=mode.rotation,bearing=waypointAngle(mode,bt,bm,v);
  float sectorLimit=polarLimit(false),sectorCenter=polarAutoNoGo?guidanceAngle:awa;
@@ -129,7 +130,7 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
  cText(compassHeelDir,haveHeel?(displayHeel<-.1f?"PORT":displayHeel>.1f?"STARBOARD":"LEVEL"):"IMU LOST",{240,352},haveHeel?CM:CR);
  const char* status=!haveHeading?"VMG: NO HEADING":wp&&!isfinite(bearing)?"VMG: WP REFERENCE":!isfinite(guidanceWind)||!isfinite(guidanceAngle)?"VMG: NEED TRUE WIND":ApplesPolar::bracket(guidanceWind)<0?"VMG: TWS OUTSIDE 6-20 KN":!isfinite(target)?"VMG: NO POSITIVE COURSE":nullptr;
  if(status)snprintf(b,sizeof b,"%s",status);
- else snprintf(b,sizeof b,"%s %03d%s",best.waypoint?"WP VMG":"WIND VMG",int(lroundf(wrap(h+target)))%360,polarWaterBasis?"":" EST");
+ else snprintf(b,sizeof b,"%s %03d%s",best.waypoint?"WP VMG":"WIND VMG (NO WP)",int(lroundf(wrap(h+target)))%360,polarWaterBasis?"":" EST");
  cText(compassGuidance,b,{240,382},CM);
  updateSteeringMarkers(haveHeading,target);
 
