@@ -1,6 +1,15 @@
 {
-  "latest": "0.22",
+  "latest": "0.23",
   "releases": [
+    {
+      "version": "0.23",
+      "description": "Four-quadrant numerical dashboard with compact polar percentage beside speed; clean compass and single moving waypoint VMG marker.",
+      "manifest": "manifest-v023.json",
+      "binary": "instrument-v0.23-12f8d4f9c86f.bin",
+      "sha256": "12f8d4f9c86fec310f9cc36c3ba3fa18ae4deb49bc6a43ddc3417b6d5ac14043",
+      "size": 2855040,
+      "checksum": "SHA256-v023.txt"
+    },
     {
       "version": "0.22",
       "description": "Selectable automatic ORC no-go or adjustable manual 25\u201360 degree sector, with persistent settings.",
@@ -36,15 +45,6 @@
       "sha256": "0acd5a1a7bf3665b01313408ea8a3bd57d6f1c352ff786f838b09813dfd2358b",
       "size": 2847376,
       "checksum": "SHA256-v019.txt"
-    },
-    {
-      "version": "0.18",
-      "description": "Uninterrupted compass rose, adaptive transparent wind digits and removal of the attitude page.",
-      "manifest": "manifest-v018.json",
-      "binary": "instrument-v0.18-dde640e7e515.bin",
-      "sha256": "dde640e7e51567268cc742b32f7c00757a7308b9e0e01e8b33e2e42ec07f9f40",
-      "size": 2843792,
-      "checksum": "SHA256-v018.txt"
     }
   ]
 }
