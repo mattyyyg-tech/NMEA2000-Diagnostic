@@ -9,7 +9,8 @@ lv_obj_t *calPage=nullptr,*calButton=nullptr,*calStatus=nullptr,*calProgress=nul
 lv_obj_t *headingLabel=nullptr,*heelLabel=nullptr,*awsLabel=nullptr,*twsLabel=nullptr,*headingNote=nullptr;
 lv_obj_t *roseLabels[2][12]={},*roseTicks[2][72]={},*marks[2][3]={},*redDots[8][13]={};
 lv_obj_t *calHeading=nullptr,*weatherP=nullptr,*weatherT=nullptr,*weatherH=nullptr,*weatherD=nullptr,*weatherChart=nullptr;
-lv_chart_series_t *pressureSeries=nullptr;lv_obj_t *diagLabel=nullptr;
+lv_chart_series_t *pressureSeries=nullptr;
+lv_coord_t* pressureHistory=nullptr;lv_obj_t *diagLabel=nullptr;
 lv_obj_t* diagRows[7]={};lv_obj_t* windDiag=nullptr;lv_obj_t *heelBall=nullptr,*heelMarks[19]={};lv_obj_t* heelTrack=nullptr;lv_point_t heelTrackPts[91];lv_obj_t* roseLine[2][72]={};lv_point_t rosePts[2][72][2];lv_obj_t* compassArrow[2]={};lv_point_t compassArrowPts[2][4];
 uint32_t pressureLog=0;float displayAwa=NAN,displayTwa=NAN,displayHeel=NAN;uint32_t lastSmooth=0;
 float magneticHeading(const Nav& n,uint32_t now);
@@ -84,8 +85,8 @@ void buildExtras(){
  auto p=pages[6];buildMainCompass(p);
  // Weather screen, real data only; history stores one sample/minute in RAM.
  p=pages[7];text(p,"BAROMETRIC PRESSURE",&inter_24,240,38);weatherP=text(p,"--",&inter_72,240,105);text(p,"hPa",&inter_24,240,155);
- weatherChart=lv_chart_create(p);lv_obj_set_size(weatherChart,430,160);lv_obj_set_pos(weatherChart,25,180);lv_chart_set_type(weatherChart,LV_CHART_TYPE_LINE);lv_chart_set_point_count(weatherChart,1440);lv_chart_set_range(weatherChart,LV_CHART_AXIS_PRIMARY_Y,9800,10400);lv_chart_set_update_mode(weatherChart,LV_CHART_UPDATE_MODE_SHIFT);pressureSeries=lv_chart_add_series(weatherChart,lv_color_hex(0xffdf00),LV_CHART_AXIS_PRIMARY_Y);lv_chart_set_all_value(weatherChart,pressureSeries,LV_CHART_POINT_NONE);lv_obj_set_style_bg_color(weatherChart,lv_color_black(),0);lv_obj_set_style_line_width(weatherChart,2,LV_PART_ITEMS);
- text(p,"24h RAM graph · SD CSV if mounted",&inter_16,240,354);weatherT=text(p,"--",&inter_24,80,415);weatherH=text(p,"--",&inter_24,240,415);weatherD=text(p,"--",&inter_24,400,415);text(p,"AIR TEMP",&inter_16,80,383);text(p,"HUMIDITY",&inter_16,240,383);text(p,"DEW POINT",&inter_16,400,383);
+ weatherChart=lv_chart_create(p);lv_obj_set_size(weatherChart,430,160);lv_obj_set_pos(weatherChart,25,180);lv_chart_set_type(weatherChart,LV_CHART_TYPE_LINE);lv_chart_set_point_count(weatherChart,1440);lv_chart_set_range(weatherChart,LV_CHART_AXIS_PRIMARY_Y,9800,10400);lv_chart_set_update_mode(weatherChart,LV_CHART_UPDATE_MODE_SHIFT);pressureSeries=lv_chart_add_series(weatherChart,lv_color_hex(0xffdf00),LV_CHART_AXIS_PRIMARY_Y);pressureHistory=psArray<lv_coord_t>(1440);if(pressureHistory)lv_chart_set_ext_y_array(weatherChart,pressureSeries,pressureHistory);lv_chart_set_all_value(weatherChart,pressureSeries,LV_CHART_POINT_NONE);lv_obj_set_style_bg_color(weatherChart,lv_color_black(),0);lv_obj_set_style_line_width(weatherChart,2,LV_PART_ITEMS);
+ text(p,"24h graph · SD CSV archive",&inter_16,240,354);weatherT=text(p,"--",&inter_24,80,415);weatherH=text(p,"--",&inter_24,240,415);weatherD=text(p,"--",&inter_24,400,415);text(p,"AIR TEMP",&inter_16,80,383);text(p,"HUMIDITY",&inter_16,240,383);text(p,"DEW POINT",&inter_16,400,383);
  p=pages[8];text(p,"SENSOR DIAGNOSTICS",&inter_24,240,35);
  const char* names[]={"BNO086 HEADING","BME280 ENVIRONMENT","NMEA WIND · 130306","GPS · 129026","DEPTH · 128267","WAYPOINT · 129284","IMU QUALITY"};
  for(int i=0;i<7;i++){int y=88+i*51;auto l=text(p,names[i],&inter_16,240,y);lv_obj_align(l,LV_ALIGN_TOP_LEFT,20,y-10);diagRows[i]=text(p,"--",&inter_24,240,y);lv_obj_align(diagRows[i],LV_ALIGN_TOP_RIGHT,-20,y-13);}
