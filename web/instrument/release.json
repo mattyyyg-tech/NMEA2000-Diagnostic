@@ -1,7 +1,7 @@
 {
-  "version": "0.24",
-  "source_run": 48041645285,
-  "source_commit": "6c6e503acbf7e2125039fc29bd95a4a91b3f0430",
-  "sha256": "0a80c9c3bb50b272ce8e3752264dacb88554b8425fea294d4304149680008d1d",
+  "version": "0.25",
+  "source_run": 48043333251,
+  "source_commit": "7ad2c1018f7aebbaea8dffb23eb6fd1bd49f5614",
+  "sha256": "a7bf067e87a08b0237a70e7ea8e04f17966f2e733d284b0278c34d19a1ac11a7",
   "hardware_tested": false
 }

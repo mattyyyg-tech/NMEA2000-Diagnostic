@@ -1,6 +1,15 @@
 {
-  "latest": "0.24",
+  "latest": "0.25",
   "releases": [
+    {
+      "version": "0.25",
+      "description": "Three-second hold of last valid depth on numerical dashboard; invalid samples do not extend hold.",
+      "manifest": "manifest-v025.json",
+      "binary": "instrument-v0.25-a7bf067e87a0.bin",
+      "sha256": "a7bf067e87a08b0237a70e7ea8e04f17966f2e733d284b0278c34d19a1ac11a7",
+      "size": 2857024,
+      "checksum": "SHA256-v025.txt"
+    },
     {
       "version": "0.24",
       "description": "Foreground steering markers, true-wind and waypoint diagnostics, full-size speed with performance percentage below.",
@@ -36,15 +45,6 @@
       "sha256": "69c2d68aca29aaa1a1d81bdcde81a359dd19760d33cab292e2ac8f163414337d",
       "size": 2853680,
       "checksum": "SHA256-v021.txt"
-    },
-    {
-      "version": "0.20",
-      "description": "All seven ORC reference polar curves, actual versus target speed percentage and GPS estimate fallback.",
-      "manifest": "manifest-v020.json",
-      "binary": "instrument-v0.20-24b4377eac0b.bin",
-      "sha256": "24b4377eac0b84162ed1566be33c7bb3e2a416652282b8835db0eeca8fe79281",
-      "size": 2849616,
-      "checksum": "SHA256-v020.txt"
     }
   ]
 }
