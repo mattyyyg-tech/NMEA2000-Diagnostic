@@ -1,1 +1,1 @@
-69c2d68aca29aaa1a1d81bdcde81a359dd19760d33cab292e2ac8f163414337d  instrument-v0.21-69c2d68aca29.bin
+fca2711ea42d3a8fbc72b11f4bb6db53171115c2ff330f6d3a653825dbd9d456  instrument-v0.22-fca2711ea42d.bin

@@ -1,13 +1,13 @@
 {
-  "name": "Marine Instruments V0.21 (experimental)",
-  "version": "0.21",
+  "name": "Marine Instruments V0.22 (experimental)",
+  "version": "0.22",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "instrument-v0.21-69c2d68aca29.bin",
+          "path": "instrument-v0.22-fca2711ea42d.bin",
           "offset": 0
         }
       ]

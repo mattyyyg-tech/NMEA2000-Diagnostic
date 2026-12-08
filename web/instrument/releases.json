@@ -1,6 +1,15 @@
 {
-  "latest": "0.21",
+  "latest": "0.22",
   "releases": [
+    {
+      "version": "0.22",
+      "description": "Selectable automatic ORC no-go or adjustable manual 25\u201360 degree sector, with persistent settings.",
+      "manifest": "manifest-v022.json",
+      "binary": "instrument-v0.22-fca2711ea42d.bin",
+      "sha256": "fca2711ea42d3a8fbc72b11f4bb6db53171115c2ff330f6d3a653825dbd9d456",
+      "size": 2854112,
+      "checksum": "SHA256-v022.txt"
+    },
     {
       "version": "0.21",
       "description": "Automatic ORC no-go sectors, two-tack steering markers, polar performance diagnostics and persistent gateway defaults.",
@@ -36,15 +45,6 @@
       "sha256": "dde640e7e51567268cc742b32f7c00757a7308b9e0e01e8b33e2e42ec07f9f40",
       "size": 2843792,
       "checksum": "SHA256-v018.txt"
-    },
-    {
-      "version": "0.17",
-      "description": "Stable stationary true wind, larger wind numbers, maximum-size wind roses and restored wind arrows.",
-      "manifest": "manifest-v017.json",
-      "binary": "instrument-v0.17-4526ae8cc0fc.bin",
-      "sha256": "4526ae8cc0fc7eb122c8363077975d2243e022866f8aa26f64cf01e8509dd348",
-      "size": 2704032,
-      "checksum": "SHA256-v017.txt"
     }
   ]
 }
