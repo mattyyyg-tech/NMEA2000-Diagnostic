@@ -1,12 +1,12 @@
 // AIS list membership is frozen to the last actual plot, including the selected range.
 // Dynamic values for those identities are refreshed without changing list membership or scroll.
-MarineAisInfo aisRows[AIS_MAX_TARGETS];int aisRowCount=0;float aisListRange=0;uint32_t aisPlotStamp=0;
+MarineAisInfo* aisRows=nullptr;int aisRowCount=0;float aisListRange=0;uint32_t aisPlotStamp=0;
 lv_obj_t *aisListPage=nullptr,*aisDetailPage=nullptr,*aisListBody=nullptr,*aisDetailBody=nullptr,*aisListTitle=nullptr,*aisListFoot=nullptr;
 lv_obj_t* aisNames[AIS_MAX_TARGETS]={};lv_obj_t* aisValues[25]={};lv_obj_t *aisDetailName=nullptr,*aisDetailMmsi=nullptr,*aisDetailStatus=nullptr;
 int aisSelection=-1;uint32_t aisListRefresh=0;
 float aisOwnLat=NAN,aisOwnLon=NAN,aisOwnCog=NAN,aisOwnSog=NAN;
 void aisOpenList(lv_event_t*);
-void aisBackPlot(lv_event_t*){lv_scr_load(pages[3]);}
+void aisBackPlot(lv_event_t*){lv_scr_load(pages[3]);if(aisListBody)lv_obj_clean(aisListBody);if(aisDetailPage){lv_obj_del(aisDetailPage);aisDetailPage=nullptr;}aisRowCount=0;}
 void aisBackList(lv_event_t*){lv_scr_load(aisListPage);}
 void aisPageBase(lv_obj_t* p){lv_obj_set_style_bg_color(p,lv_color_black(),0);lv_obj_set_style_bg_opa(p,LV_OPA_COVER,0);lv_obj_set_style_pad_all(p,0,0);lv_obj_clear_flag(p,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);}
 lv_obj_t* aisHeaderButton(lv_obj_t* p,const char* label,lv_event_cb_t cb){
@@ -44,14 +44,14 @@ void aisBuildDetails(){
  auto footer=text(aisDetailPage,"CPA assumes unchanged course and speed",&inter_16,240,466,0xaab8c5);
  aisDetailStatus=text(aisDetailPage,"--",&inter_16,240,443,0xffbb45);
 }
-void aisShowDetail(lv_event_t* e){int i=int(intptr_t(lv_event_get_user_data(e)));if(i<0||i>=aisRowCount)return;aisSelection=i;lv_obj_scroll_to_y(aisDetailBody,0,LV_ANIM_OFF);aisListRefresh=0;lv_scr_load(aisDetailPage);}
+void aisShowDetail(lv_event_t* e){int i=int(intptr_t(lv_event_get_user_data(e)));if(i<0||i>=aisRowCount)return;aisSelection=i;if(!aisDetailPage)aisBuildDetails();lv_obj_scroll_to_y(aisDetailBody,0,LV_ANIM_OFF);aisListRefresh=0;lv_scr_load(aisDetailPage);}
 void aisBuildList(){
+ aisRows=psArray<MarineAisInfo>(AIS_MAX_TARGETS);
  aisListPage=lv_obj_create(nullptr);aisPageBase(aisListPage);aisHeaderButton(aisListPage,"< AIS",aisBackPlot);
  text(aisListPage,"VESSEL LIST",&inter_24,246,31);aisListTitle=text(aisListPage,"--",&inter_16,434,31,0x55e47d);aisListBody=aisBody(aisListPage,66,366);aisListFoot=text(aisListPage,"--",&inter_16,240,458,0x55e47d);
- aisBuildDetails();
 }
 void aisOpenList(lv_event_t*){
- aisRowCount=marine_ais_snapshot(3,aisRows,AIS_MAX_TARGETS,&aisListRange,&aisPlotStamp);
+ aisRowCount=aisRows?marine_ais_snapshot(3,aisRows,AIS_MAX_TARGETS,&aisListRange,&aisPlotStamp):0;
  if(aisRowCount<0)aisRowCount=0;
  for(int i=1;i<aisRowCount;i++){MarineAisInfo t=aisRows[i];int j=i;while(j>0&&aisRows[j-1].distance>t.distance){aisRows[j]=aisRows[j-1];j--;}aisRows[j]=t;}
  lv_obj_clean(aisListBody);memset(aisNames,0,sizeof aisNames);
