@@ -6,7 +6,7 @@ struct CP {float x,y;};
 lv_color_t* compassPixels=nullptr;lv_obj_t* compassCanvas=nullptr;
 lv_obj_t *compassNums[12]={},*compassHeelNums[7]={},*compassHeelDir=nullptr,*compassHeading=nullptr,*compassRef=nullptr,*compassHeelValue=nullptr,*compassAws=nullptr,*compassTws=nullptr,*compassWp=nullptr,*compassRelativeWind=nullptr;
 lv_obj_t* compassWindUnits[2]={};
-lv_obj_t *compassSog=nullptr,*compassPolarPct=nullptr,*compassPolarTarget=nullptr,*compassVmgStatus=nullptr;
+
 constexpr uint32_t CB=AndroidPalette::background,CF=AndroidPalette::speed,CL=AndroidPalette::rim,CM=AndroidPalette::muted,CR=AndroidPalette::port,CG=AndroidPalette::trueWind,CA=AndroidPalette::apparent,CY=AndroidPalette::heading;
 CP cp(float a,float r){return {240+r*sinf(a*RAD),208-r*cosf(a*RAD)};}
 CP hp(float a){return {240+a*3.82f,443-.017f*a*a};}
@@ -45,13 +45,7 @@ void buildMainCompass(lv_obj_t* p){
  cLabel(p,"HEEL",&inter_16,240,292,CM);
  compassHeelValue=cLabel(p,"--",&inter_48,240,318,CF);
  compassHeelDir=cLabel(p,"IMU LOST",&inter_16,240,352,CR);
- cLabel(p,"SOG",&inter_16,52,347,CM);
- compassSog=cLabel(p,"-- kn",&inter_24,59,370,CF);
- compassPolarPct=cLabel(p,"--%",&inter_16,64,391,CM);
- cLabel(p,"ORC TARGET",&inter_16,430,352,CM);
- compassPolarTarget=cLabel(p,"-- kn",&inter_24,430,374,CF);
- cLabel(p,"STW",&inter_16,430,395,CM);
- compassVmgStatus=cLabel(p,"VMG --",&inter_16,240,382,CM);
+
 }
 void cWind(lv_obj_t* o,const char* b,bool left){
  auto u=compassWindUnits[left?0:1];lv_label_set_text(o,b);lv_obj_update_layout(u);
@@ -82,6 +76,13 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
  float h=mode.rotation,bearing=waypointAngle(mode,bt,bm,v);
  float sectorLimit=polarLimit(false),sectorCenter=polarAutoNoGo?guidanceAngle:awa;
  auto targets=ApplesPolar::steering(guidanceWind,guidanceAngle,haveHeading?bearing:NAN,wp);
+ // Single moving marker: choose the highest positive predicted VMG to the waypoint.
+ double target=NAN;
+ if(wp&&haveHeading&&isfinite(bearing)){
+  if(isfinite(targets.portVmg)&&(!isfinite(targets.starboardVmg)||targets.portVmg>targets.starboardVmg+1e-7))target=targets.port;
+  else if(isfinite(targets.starboardVmg)&&(!isfinite(targets.portVmg)||targets.starboardVmg>targets.portVmg+1e-7))target=targets.starboard;
+  else if(isfinite(targets.port)&&isfinite(targets.starboard))target=fabs(targets.port)<fabs(targets.starboard)?targets.port:targets.starboard;
+ }
 
  if(compassPixels){
   lv_color_t bg=lv_color_hex(tint(CB)),fg=lv_color_hex(tint(CF)),mut=lv_color_hex(tint(CL)),red=lv_color_hex(tint(CR)),green=lv_color_hex(tint(CG)),blue=lv_color_hex(tint(CA)),yellow=lv_color_hex(tint(CY));
@@ -89,11 +90,11 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
   if(isfinite(sectorCenter)&&isfinite(sectorLimit))for(int r=131;r<=181;r+=8)for(int j=0;j<=14;j++)cDisk(cp(sectorCenter-sectorLimit+2.f*sectorLimit*j/14,r),1.9f,red);
   cRing({240,208},203,2,mut);
   for(int i=0;i<72;i++){float a=i*5-(haveHeading?h:0);cLine(cp(a,i%6==0?185:i%2==0?191:196),cp(a,202),i%6==0?3:1.5f,fg);}
-  if(haveHeading)cTriangle({240,1},{229,19},{251,19},fg);
+  if(haveHeading)cTriangle({240,1},{229,19},{251,19},lv_color_hex(tint(0xffffff)));
   if(isfinite(awa))cArrow(awa,210,false,blue,bg);
   if(isfinite(twa))cArrow(twa,225,true,green,bg);
   if(isfinite(bearing)){auto q=cp(bearing,194);cDisk(q,11,bg);cDisk(q,9,yellow);}
-  cVmgArrow(targets.port,fg,bg);cVmgArrow(targets.starboard,fg,bg);
+  cVmgArrow(target,lv_color_hex(tint(0xffffff)),bg);
   for(int i=-45;i<45;i++)cLine(hp(i),hp(i+1),14,mut);
   for(int i=-45;i<45;i++)cLine(hp(i),hp(i+1),9,lv_color_hex(tint(0x17232c)));
   for(int a=-45;a<=45;a+=5){CP q=hp(a);cLine({q.x,q.y+9},{q.x,q.y+(a%15==0?19.f:14.f)},2,a<0?red:a>0?green:fg);}
@@ -111,11 +112,5 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
  if(!haveHeading){char ab[12],tb[12];if(isfinite(awa))snprintf(ab,sizeof ab,"%03d",int(lroundf(roseWrap(awa)))%360);else strcpy(ab,"--");if(isfinite(twa))snprintf(tb,sizeof tb,"%03d",int(lroundf(roseWrap(twa)))%360);else strcpy(tb,"--");snprintf(b,sizeof b,"ARROWS REL TO BOW%s",trueWindEstimated?" / TWA EST":"");cText(compassRelativeWind,b,{240,137},CM);}if(haveHeading&&trueWindEstimated)cText(compassRelativeWind,"TRUE WIND: STATIONARY EST.",{240,137},CM);hide(compassRelativeWind,haveHeading&&!trueWindEstimated);
  if(haveHeel)snprintf(b,sizeof b,"%.1f°",fabsf(displayHeel));else strcpy(b,"--");cText(compassHeelValue,b,{240,318},CF);
  cText(compassHeelDir,haveHeel?(displayHeel<-.1f?"PORT":displayHeel>.1f?"STARBOARD":"LEVEL"):"IMU LOST",{240,352},haveHeel?CM:CR);
- if(fresh(n.gps,now)&&isfinite(n.gps.b))snprintf(b,sizeof b,"%.1f kn",n.gps.b*KNOTS);else strcpy(b,"-- kn");
- cText(compassSog,b,{59,370},CF);
- polarPerformanceText(b,sizeof b);cText(compassPolarPct,b,{64,391},CM);
- if(isfinite(targets.port)||isfinite(targets.starboard))snprintf(b,sizeof b,"%s%s",wp?"WP VMG":"POLAR VMG",polarWaterBasis?"":" EST.");else snprintf(b,sizeof b,"VMG UNAVAILABLE");
- cText(compassVmgStatus,b,{240,382},CM);
- if(isfinite(polarTarget))snprintf(b,sizeof b,"%.1f kn",polarTarget);else strcpy(b,"-- kn");
- cText(compassPolarTarget,b,{430,374},CF);
+
 }
