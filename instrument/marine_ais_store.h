@@ -1,13 +1,18 @@
 
 // Extension of upstream AIS store. All cache writes use the existing mutex.
 struct MarineMeta {uint32_t mmsi;MarineAisInfo info;};
-static MarineMeta marine_meta[256]={};
+#include <esp_heap_caps.h>
+static MarineMeta* marine_meta=nullptr;
 static unsigned marine_meta_next=0;
-static MarineAisInfo marine_visible[AIS_MAX_TARGETS];
+static MarineAisInfo* marine_visible=nullptr;
+extern "C" void marine_ais_allocate(){
+ if(!marine_meta)marine_meta=static_cast<MarineMeta*>(heap_caps_calloc(256,sizeof(MarineMeta),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+ if(!marine_visible)marine_visible=static_cast<MarineAisInfo*>(heap_caps_calloc(AIS_MAX_TARGETS,sizeof(MarineAisInfo),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+}
 static int marine_visible_count=0;static float marine_visible_range=0;static uint32_t marine_plotted_at=0;
 static MarineAisInfo* marine_meta_get(uint32_t m,bool add){
- if(!m)return nullptr;
- for(auto& e:marine_meta)if(e.mmsi==m)return &e.info;
+ if(!m||!marine_meta)return nullptr;
+ for(unsigned i=0;i<256;i++)if(marine_meta[i].mmsi==m)return &marine_meta[i].info;
  if(!add)return nullptr;
  auto& e=marine_meta[marine_meta_next++%256];e={};e.mmsi=m;
  auto& d=e.info;d.heading=d.rot=d.length=d.beam=d.draught=d.refBow=d.refStbd=d.etaTime=NAN;
@@ -21,7 +26,7 @@ static void marine_fill(MarineAisInfo& d,const AisTarget& t){
  d.lat=t.lat;d.lon=t.lon;d.cog=t.cog;d.sog=t.sog;d.position_ms=t.seen_ms;d.distance=d.bearing=NAN;
 }
 extern "C" int marine_ais_snapshot(int screen,MarineAisInfo* out,int cap,float* range,uint32_t* plotted_at){
- if(screen!=3||!out||cap<0)return -1;
+ if(screen!=3||!out||!marine_visible||cap<0)return -1;
  if(range)*range=marine_visible_range;if(plotted_at)*plotted_at=marine_plotted_at;
  int n=cap<marine_visible_count?cap:marine_visible_count;
  memcpy(out,marine_visible,n*sizeof(MarineAisInfo));return n;
