@@ -43,9 +43,9 @@ void buildMainCompass(lv_obj_t* p){
  cLabel(p,"SOG",&inter_16,52,347,CM);
  compassSog=cLabel(p,"-- kn",&inter_24,59,370,CF);
  compassPolarPct=cLabel(p,"--%",&inter_16,64,391,CM);
- cLabel(p,"ORC TARGET",&inter_16,421,347,CM);
- compassPolarTarget=cLabel(p,"-- kn",&inter_24,421,370,CF);
- cLabel(p,"STW",&inter_16,421,391,CM);
+ cLabel(p,"ORC TARGET",&inter_16,430,352,CM);
+ compassPolarTarget=cLabel(p,"-- kn",&inter_24,430,374,CF);
+ cLabel(p,"STW",&inter_16,430,395,CM);
 }
 void cWind(lv_obj_t* o,const char* b,bool left){
  auto u=compassWindUnits[left?0:1];lv_label_set_text(o,b);lv_obj_update_layout(u);
@@ -105,5 +105,5 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
  cText(compassSog,b,{59,370},CF);
  polarPerformanceText(b,sizeof b);cText(compassPolarPct,b,{64,391},CM);
  if(isfinite(polarTarget))snprintf(b,sizeof b,"%.1f kn",polarTarget);else strcpy(b,"-- kn");
- cText(compassPolarTarget,b,{421,370},CF);
+ cText(compassPolarTarget,b,{430,374},CF);
 }
