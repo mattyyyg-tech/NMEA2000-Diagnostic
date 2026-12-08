@@ -12,6 +12,7 @@ known={
  '0.16':'cc338fb2335f893710930892845e8c5e8d9ed91a0ae3d873e425544e76e3ecd1',
 }
 descriptions={
+ '0.22':'Automatic ORC no-go or user-adjustable manual angle, saved independently; retains V0.21 steering and gateway.',
  '0.21':'Automatic ORC no-go sectors, two-tack steering markers, polar performance diagnostics and persistent gateway defaults.',
  '0.20':'All seven ORC reference polar curves, actual versus target speed percentage and GPS estimate fallback.',
  '0.13':'Compass, weather, guided calibration and Wi-Fi gateway.',
