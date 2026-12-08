@@ -51,9 +51,12 @@ int paletteMode=0,noGo=35,mountYaw=0,dampingTenths=4;bool distanceMode=false;
 uint32_t uiFrameUs=0,uiMaxUs=0;StationaryWind stationaryWind;bool trueWindEstimated=false;
 // ORC reference: speed through water. GPS fallback is explicitly approximate.
 double polarTarget=NAN,polarPct=NAN,polarActual=NAN,polarWind=NAN,polarAngle=NAN;
-bool polarWaterBasis=false;
+bool polarWaterBasis=false,polarAutoNoGo=true;
+const char* polarReason="NO LIVE DATA";
+double guidanceWind=NAN,guidanceAngle=NAN;
+float polarLimit(bool apparent){return polarAutoNoGo?(apparent?ApplesPolar::apparentBeat(guidanceWind):ApplesPolar::beat(guidanceWind)):noGo;}
 void polarPerformanceText(char* b,size_t size){
- if(!isfinite(polarPct)){snprintf(b,size,"POLAR --%%");return;}
+ if(!isfinite(polarPct)){snprintf(b,size,"--%%");return;}
  if(polarWaterBasis)snprintf(b,size,"%.0f%% STW",polarPct);
  else snprintf(b,size,"~%.0f%% GPS EST.",polarPct);
 }
@@ -90,7 +93,9 @@ void buildDial(int i){
 void center(lv_obj_t* l,int y){lv_obj_update_layout(l);lv_obj_align(l,LV_ALIGN_TOP_LEFT,C-lv_obj_get_width(l)/2,y-lv_obj_get_height(l)/2);}
 void show(int i,float speed,float angle,const char* reason){
  auto& d=dial[i];char b[32];if(isfinite(speed))snprintf(b,sizeof b,"%.1f",speed*KNOTS);else strcpy(b,"--");lv_label_set_text(d.speed,b);center(d.speed,244);lv_label_set_text(d.note,reason);center(d.note,368);
- for(int r=0;r<7;r++)for(int j=0;j<16;j++){auto o=windDots[i][r][j];if(isfinite(angle)){auto q=polarPt(-noGo+2.f*noGo*j/15,125+r*8);lv_obj_set_pos(o,q.x-2,q.y-2);lv_obj_clear_flag(o,LV_OBJ_FLAG_HIDDEN);}else lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN);}
+ float limit=polarLimit(i==0);
+ for(int r=0;r<7;r++)for(int j=0;j<16;j++){auto o=windDots[i][r][j];if(isfinite(angle)&&isfinite(limit)){auto q=polarPt(-limit+2.f*limit*j/15,125+r*8);lv_obj_set_pos(o,q.x-2,q.y-2);lv_obj_clear_flag(o,LV_OBJ_FLAG_HIDDEN);}else lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN);}
+ if(polarAutoNoGo&&!isfinite(limit)&&!reason[0]){lv_label_set_text(d.note,"VMG LIMIT UNAVAILABLE");center(d.note,368);}
  for(int j=0;j<72;j++)lineStyle(windTicks[i][j],0xffffff,j%6==0?3:1);
  for(int j=0;j<12;j++){if(distanceMode&&j%3)lv_obj_add_flag(windLabels[i][j],LV_OBJ_FLAG_HIDDEN);else lv_obj_clear_flag(windLabels[i][j],LV_OBJ_FLAG_HIDDEN);}
  if(isfinite(angle)){float a=remainderf(angle,360);snprintf(b,sizeof b,"%.0f° %s",fabsf(a),a<0?"PORT":a>0?"STBD":"");drawWindArrow(i,a);lv_obj_clear_flag(windArrows[i],LV_OBJ_FLAG_HIDDEN);}else{strcpy(b,"--");lv_obj_add_flag(windArrows[i],LV_OBJ_FLAG_HIDDEN);}lv_label_set_text(windAngles[i],b);center(windAngles[i],335);
@@ -107,23 +112,23 @@ void brightnessChangedEvent(lv_event_t* e){
  Set_Backlight(brightness);char b[32];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));lv_label_set_text(brightnessLabel,b);center(brightnessLabel,153);
  brightnessDirty=true;brightnessChanged=millis();
 }
-void saveDisplay(){Preferences p;if(p.begin("v013display",false)){p.putUChar("palette",paletteMode);p.putBool("distance",distanceMode);p.putUChar("damping",dampingTenths);p.putUChar("nogo",noGo);p.putUChar("mount",mountYaw);p.end();}}
+void saveDisplay(){Preferences p;if(p.begin("v013display",false)){p.putUChar("palette",paletteMode);p.putBool("distance",distanceMode);p.putUChar("damping",dampingTenths);p.putUChar("nogo",noGo);p.putBool("autoVMG",polarAutoNoGo);p.putUChar("mount",mountYaw);p.end();}}
 void selectPalette(lv_event_t* e){paletteMode=lv_dropdown_get_selected(lv_event_get_target(e));recolor();saveDisplay();}
 void selectDistance(lv_event_t* e){distanceMode=lv_obj_has_state(lv_event_get_target(e),LV_STATE_CHECKED);saveDisplay();}
 lv_obj_t *dampText=nullptr,*noGoText=nullptr;
 void dampingChange(lv_event_t* e){dampingTenths=lv_slider_get_value(lv_event_get_target(e));char b[32];snprintf(b,sizeof b,"DAMPING %.1f s",dampingTenths*.1f);lv_label_set_text(dampText,b);saveDisplay();}
-void noGoChange(lv_event_t* e){noGo=lv_slider_get_value(lv_event_get_target(e));lv_label_set_text_fmt(noGoText,"NO-GO ±%d°",noGo);saveDisplay();}
+void noGoChange(lv_event_t* e){polarAutoNoGo=lv_dropdown_get_selected(lv_event_get_target(e))==0;noGo=35;saveDisplay();}
 void mountChange(lv_event_t* e){mountYaw=lv_dropdown_get_selected(lv_event_get_target(e));saveDisplay();}
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY SETTINGS · V0.20",&inter_24,240,24);
+ text(controls,"DISPLAY SETTINGS · V0.21",&inter_24,240,24);
  text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
  char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);
  auto slider=lv_slider_create(controls);lv_obj_set_size(slider,400,12);lv_obj_set_pos(slider,40,177);lv_slider_set_range(slider,5,100);lv_slider_set_value(slider,brightness,LV_ANIM_OFF);lv_obj_add_event_cb(slider,brightnessChangedEvent,LV_EVENT_VALUE_CHANGED,nullptr);
  snprintf(b,sizeof b,"DAMPING %.1f s",dampingTenths*.1f);dampText=text(controls,b,&inter_16,240,216);auto d=lv_slider_create(controls);lv_obj_set_size(d,400,12);lv_obj_set_pos(d,40,239);lv_slider_set_range(d,0,20);lv_slider_set_value(d,dampingTenths,LV_ANIM_OFF);lv_obj_add_event_cb(d,dampingChange,LV_EVENT_RELEASED,nullptr);
- snprintf(b,sizeof b,"NO-GO ±%d°",noGo);noGoText=text(controls,b,&inter_16,240,277);auto n=lv_slider_create(controls);lv_obj_set_size(n,400,12);lv_obj_set_pos(n,40,300);lv_slider_set_range(n,25,60);lv_slider_set_value(n,noGo,LV_ANIM_OFF);lv_obj_add_event_cb(n,noGoChange,LV_EVENT_RELEASED,nullptr);
+ noGoText=text(controls,"NO-GO ZONE",&inter_16,92,288);auto n=lv_dropdown_create(controls);lv_dropdown_set_options(n,"AUTO POLAR VMG\nFIXED 35 DEGREES");lv_obj_set_size(n,230,42);lv_obj_set_pos(n,224,267);lv_dropdown_set_selected(n,polarAutoNoGo?0:1);lv_obj_add_event_cb(n,noGoChange,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"IMU FORWARD",&inter_16,88,347);auto yaw=lv_dropdown_create(controls);lv_dropdown_set_options(yaw,"+Y BOW / +Z UP\n+X BOW / +Z UP\n-Y BOW / +Z UP\n-X BOW / +Z UP\n+Z BOW / +Y UP\n-Z BOW / +Y UP\n+Z BOW / -Y UP\n-Z BOW / -Y UP");lv_dropdown_set_selected(yaw,mountYaw);lv_obj_set_size(yaw,230,42);lv_obj_set_pos(yaw,224,327);lv_obj_add_event_cb(yaw,mountChange,LV_EVENT_VALUE_CHANGED,nullptr);
  auto wifi=lv_btn_create(controls);lv_obj_set_size(wifi,214,65);lv_obj_set_pos(wifi,14,393);lv_obj_add_event_cb(wifi,gatewaySettings,LV_EVENT_CLICKED,nullptr);auto wl=lv_label_create(wifi);lv_label_set_text(wl,"WI-FI SETUP");lv_obj_set_style_text_font(wl,&inter_24,0);lv_obj_center(wl);
  auto back=lv_btn_create(controls);lv_obj_set_size(back,214,65);lv_obj_set_pos(back,252,393);lv_obj_add_event_cb(back,closeControls,LV_EVENT_CLICKED,nullptr);auto l=lv_label_create(back);lv_label_set_text(l,"RETURN");lv_obj_set_style_text_font(l,&inter_24,0);lv_obj_center(l);
@@ -217,7 +222,7 @@ void renderDepth(uint32_t now,float sog,float raw,bool held,uint32_t age){
  polarPerformanceText(b,sizeof b);lv_label_set_text(stwPerformance,b);lv_obj_update_layout(stwPerformance);lv_obj_set_pos(stwPerformance,150-lv_obj_get_width(stwPerformance)/2,133-lv_obj_get_height(stwPerformance)/2);
  if(isfinite(polarTarget))snprintf(b,sizeof b,"%.1f",polarTarget);else strcpy(b,"--");
  lv_label_set_text(polarTargetValue,b);lv_obj_update_layout(polarTargetValue);lv_obj_set_pos(polarTargetValue,374-lv_obj_get_width(polarTargetValue)/2,85-lv_obj_get_height(polarTargetValue)/2);
- lv_label_set_text(polarBasisValue,polarWaterBasis?"STW / kn":"STW / kn (est.)");lv_obj_update_layout(polarBasisValue);lv_obj_set_pos(polarBasisValue,374-lv_obj_get_width(polarBasisValue)/2,132-lv_obj_get_height(polarBasisValue)/2);
+ lv_label_set_text(polarBasisValue,isfinite(polarPct)?(polarWaterBasis?"STW / kn":"STW / kn (est.)"):polarReason);lv_obj_update_layout(polarBasisValue);lv_obj_set_pos(polarBasisValue,374-lv_obj_get_width(polarBasisValue)/2,132-lv_obj_get_height(polarBasisValue)/2);
  lv_bar_set_value(speedBar,isfinite(sog)?int(fminf(120,sog*KNOTS*10)):0,LV_ANIM_OFF);
  float offset=offsetTenths*.1f,clearance=isfinite(raw)&&offsetSet?raw+offset:NAN;
  if(isfinite(clearance))snprintf(b,sizeof b,"%.1f m",clearance);else strcpy(b,"--");
@@ -556,7 +561,7 @@ void instrument_receive(uint32_t p,const uint8_t* b,int len){
 bool save_instrument_range(int s){Preferences p;if(!p.begin("windradar",false))return false;bool ok=p.putUChar("range",screen_configs[s].graph_time_range)==1;p.end();return ok;}
 void instrument_begin(){
  WiFi.persistent(false);WiFi.softAPdisconnect(true);WiFi.disconnect(true);WiFi.mode(WIFI_OFF);
- {Preferences p;if(p.begin("winddisplay",true)){brightness=p.getUChar("brightness",100);p.end();}if(brightness<5||brightness>100)brightness=100;}Set_Backlight(brightness);buzzer_mode=1;{Preferences p;if(p.begin("v013display",true)){paletteMode=p.getUChar("palette",0);distanceMode=p.getBool("distance",false);dampingTenths=p.getUChar("damping",4);noGo=p.getUChar("nogo",35);mountYaw=p.getUChar("mount",0);p.end();}if(paletteMode>2)paletteMode=0;if(noGo<25||noGo>60)noGo=35;if(dampingTenths>20)dampingTenths=4;if(mountYaw>7)mountYaw=0;}
+ {Preferences p;if(p.begin("winddisplay",true)){brightness=p.getUChar("brightness",100);p.end();}if(brightness<5||brightness>100)brightness=100;}Set_Backlight(brightness);buzzer_mode=1;{Preferences p;if(p.begin("v013display",true)){paletteMode=p.getUChar("palette",0);distanceMode=p.getBool("distance",false);dampingTenths=p.getUChar("damping",4);noGo=p.getUChar("nogo",35);polarAutoNoGo=p.getBool("autoVMG",true);mountYaw=p.getUChar("mount",0);p.end();}if(paletteMode>2)paletteMode=0;if(noGo<25||noGo>60)noGo=35;if(dampingTenths>20)dampingTenths=4;if(mountYaw>7)mountYaw=0;}
  for(int i=0;i<PAGE_COUNT;i++){pages[i]=lv_obj_create(NULL);lv_obj_clear_flag(pages[i],LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);lv_obj_add_flag(pages[i],LV_OBJ_FLAG_CLICKABLE);lv_obj_set_style_bg_color(pages[i],lv_color_black(),0);lv_obj_set_style_bg_opa(pages[i],LV_OPA_COVER,0);lv_obj_set_style_pad_all(pages[i],0,0);lv_obj_add_event_cb(pages[i],gesture,LV_EVENT_GESTURE,nullptr);}
  ui_Screen1=pages[0];ui_Screen2=pages[1];ui_Screen3=pages[2];ui_Screen4=pages[3];
  screen_configs[2].display_type=DISPLAY_TYPE_ANCHOR;screen_configs[3].display_type=DISPLAY_TYPE_AIS;
@@ -590,15 +595,25 @@ void instrument_poll(){
   tws=hypotf(x,y);if(tws>=.01f)twa=wrap(atan2f(y,x)/RAD-h);
  }
  gatewayPublish(now,n,mag,aws,awa,tws,twa,s);
- polarTarget=polarPct=polarActual=polarWind=polarAngle=NAN;polarWaterBasis=false;
- if(!motor&&!trueWindEstimated&&swing.phase==CompassSwing::Idle){
+ polarTarget=polarPct=polarActual=polarWind=polarAngle=guidanceWind=guidanceAngle=NAN;polarWaterBasis=false;
+ polarReason="NO LIVE WIND / SPEED";
+ if(swing.phase==CompassSwing::Idle){
    double pw=tws*KNOTS,pa=twa,actual=s*KNOTS;
    if(windPair&&fresh(n.waterSpeed,now)&&isfinite(n.waterSpeed.a)&&n.waterSpeed.a>=0){
      double stw=n.waterSpeed.a,wx=aws*cosf(awa*RAD)-stw,wy=aws*sinf(awa*RAD);
      pw=hypot(wx,wy)*KNOTS;pa=atan2(wy,wx)/RAD;actual=stw*KNOTS;polarWaterBasis=true;
    }
    polarActual=actual;polarWind=pw;polarAngle=pa;
-   polarTarget=ApplesPolar::speed(pw,pa);polarPct=ApplesPolar::percent(pw,pa,actual);
+   guidanceWind=pw;guidanceAngle=pa;
+   if(!isfinite(guidanceWind)&&windPair&&isfinite(s)&&s*KNOTS<.7){guidanceWind=aws*KNOTS;guidanceAngle=awa;}
+   polarTarget=ApplesPolar::speed(pw,pa);
+   if(motor)polarReason="ENGINE RUNNING";
+   else if(trueWindEstimated&&!polarWaterBasis)polarReason="STATIONARY WIND EST.";
+   else if(!isfinite(pw)||!isfinite(pa)||!isfinite(actual))polarReason="NEED WIND / BOAT SPEED";
+   else if(ApplesPolar::bracket(pw)<0)polarReason="TWS OUTSIDE 6-20 KN";
+   else if(!isfinite(polarTarget))polarReason="ANGLE OUTSIDE POLAR";
+   else {polarPct=ApplesPolar::percent(pw,pa,actual);polarReason=polarWaterBasis?"STW POLAR":"GPS EST.";}
+ }else {polarReason="COMPASS CALIBRATING";
  }
  uint32_t frameStart=micros();updateV013(now,n,mag,aws,awa,tws,twa,s);
  if(lv_scr_act()==pages[0])show(0,aws,displayAwa,windPair?"":!isfinite(aws)&&!isfinite(awa)?"NO WIND DATA":!isfinite(aws)?"NO WIND SPEED":"NO WIND ANGLE");
