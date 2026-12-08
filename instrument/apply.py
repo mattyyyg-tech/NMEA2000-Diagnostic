@@ -99,7 +99,7 @@ p.write_text(s,encoding='utf-8')
 
 shutil.copy2(Path(__file__).with_name("WaypointRose.h"),src/"WaypointRose.h")
 
-for name in ("StationaryWind.h","WindArrow.h"):
+for name in ("StationaryWind.h","WindArrow.h","DepthHold.h"):
     shutil.copy2(Path(__file__).with_name(name),src/name)
 
 shutil.copy2(Path(__file__).with_name("CompassCorner.h"),src/"CompassCorner.h")
