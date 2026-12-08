@@ -1,6 +1,15 @@
 {
-  "latest": "0.19",
+  "latest": "0.20",
   "releases": [
+    {
+      "version": "0.20",
+      "description": "All seven ORC reference polar curves, actual versus target speed percentage and GPS estimate fallback.",
+      "manifest": "manifest-v020.json",
+      "binary": "instrument-v0.20-24b4377eac0b.bin",
+      "sha256": "24b4377eac0b84162ed1566be33c7bb3e2a416652282b8835db0eeca8fe79281",
+      "size": 2849616,
+      "checksum": "SHA256-v020.txt"
+    },
     {
       "version": "0.19",
       "description": "Android colour palette and Apples II ORC water-speed performance targets (experimental).",
@@ -36,15 +45,6 @@
       "sha256": "cc338fb2335f893710930892845e8c5e8d9ed91a0ae3d873e425544e76e3ecd1",
       "size": 2703056,
       "checksum": "SHA256-v016.txt"
-    },
-    {
-      "version": "0.15",
-      "description": "AIS vessel list, live details and CPA/TCPA.",
-      "manifest": "manifest-v015.json",
-      "binary": "instrument-v0.15-733073c15ab0.bin",
-      "sha256": "733073c15ab01d77d95fdcbb4dfbdec015dc526c8ed8629a26f7bbbc88e1f75b",
-      "size": 2701360,
-      "checksum": "SHA256-v015.txt"
     }
   ]
 }
