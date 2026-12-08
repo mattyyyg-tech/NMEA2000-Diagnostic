@@ -49,6 +49,14 @@ uint8_t brightness=100; bool brightnessDirty=false; uint32_t brightnessChanged=0
 lv_color_t* face=nullptr; static lv_color_t pointerPixels[28*58];
 int paletteMode=0,noGo=35,mountYaw=0,dampingTenths=4;bool distanceMode=false;
 uint32_t uiFrameUs=0,uiMaxUs=0;StationaryWind stationaryWind;bool trueWindEstimated=false;
+// ORC reference: speed through water. GPS fallback is explicitly approximate.
+double polarTarget=NAN,polarPct=NAN,polarActual=NAN,polarWind=NAN,polarAngle=NAN;
+bool polarWaterBasis=false;
+void polarPerformanceText(char* b,size_t size){
+ if(!isfinite(polarPct)){snprintf(b,size,"POLAR --%%");return;}
+ if(polarWaterBasis)snprintf(b,size,"%.0f%% STW",polarPct);
+ else snprintf(b,size,"~%.0f%% GPS EST.",polarPct);
+}
 uint32_t tint(uint32_t c){unsigned r=c>>16&255,g=c>>8&255,b=c&255;if(!paletteMode)return c;if(paletteMode==1)return ((r*65/100)<<16)|((g*65/100)<<8)|(b*65/100);unsigned v=(r*30+g*59+b*11)/100;return ((v*85/100)<<16)|((v*53/100)<<8)|(v*15/100);}
 struct Styled {lv_obj_t* o;uint32_t c;bool bg;};Styled styled[1200];size_t styledCount=0;
 void themed(lv_obj_t* o,uint32_t c,bool bg=false){if(styledCount<1200)styled[styledCount++]={o,c,bg};if(bg)lv_obj_set_style_bg_color(o,lv_color_hex(tint(c)),0);else lv_obj_set_style_text_color(o,lv_color_hex(tint(c)),0);}
@@ -109,7 +117,7 @@ void mountChange(lv_event_t* e){mountYaw=lv_dropdown_get_selected(lv_event_get_t
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY SETTINGS · V0.19",&inter_24,240,24);
+ text(controls,"DISPLAY SETTINGS · V0.20",&inter_24,240,24);
  text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
  char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);
@@ -129,7 +137,7 @@ DepthPoint history[HIST]={};unsigned histNext=0,histCount=0;
 uint32_t lastDepthSample=0,lastGraphDraw=0;
 int offsetTenths=0,draftOffset=0,historyMinutes=3,draftMinutes=3;
 bool offsetSet=false;
-lv_obj_t* stwPerformance=nullptr;
+lv_obj_t *stwPerformance=nullptr,*polarTargetValue=nullptr,*polarBasisValue=nullptr;
 lv_obj_t *depthPanel=nullptr,*sogValue=nullptr,*depthValue=nullptr,*depthInfo=nullptr,*speedBar=nullptr,*graph=nullptr,*graphInfo=nullptr,*axis[4]={},*offsetLabel=nullptr,*saveStatus=nullptr,*minuteButtons[4]={};
 lv_color_t* graphPixels=nullptr;
 float latestRaw=NAN;
@@ -182,9 +190,12 @@ void buildDepthPanel(){
 void buildSpeedDepth(){
  auto p=pages[4];lv_obj_set_style_bg_color(p,lv_color_hex(AndroidPalette::depthBackground),0);
  lv_obj_set_style_border_color(p,lv_color_hex(AndroidPalette::cyan),0);lv_obj_set_style_border_width(p,2,0);lv_obj_set_style_border_post(p,true,0);lv_obj_set_style_radius(p,8,0);
- text(p,"SPEED OVER GROUND",&inter_24,240,25);
- sogValue=text(p,"--",&inter_72,240,91);
- stwPerformance=text(p,"GPS / kn | STW target --",&inter_16,240,139,AndroidPalette::muted);
+ text(p,"SPEED OVER GROUND",&inter_24,150,25);
+ sogValue=text(p,"--",&inter_72,150,85);
+ stwPerformance=text(p,"POLAR --%",&inter_24,150,133,AndroidPalette::muted);
+ text(p,"POLAR TARGET",&inter_16,374,30);
+ polarTargetValue=text(p,"--",&inter_48,374,85);
+ polarBasisValue=text(p,"STW / kn",&inter_16,374,132,AndroidPalette::muted);
  speedBar=lv_bar_create(p);lv_obj_set_size(speedBar,400,14);lv_obj_set_pos(speedBar,40,169);lv_bar_set_range(speedBar,0,120);lv_bar_set_value(speedBar,0,LV_ANIM_OFF);lv_obj_set_style_bg_color(speedBar,lv_color_hex(0x153448),LV_PART_MAIN);lv_obj_set_style_bg_color(speedBar,lv_color_hex(AndroidPalette::speed),LV_PART_INDICATOR);lv_obj_clear_flag(speedBar,LV_OBJ_FLAG_CLICKABLE);
  for(int i=0;i<=6;i++){char b[8];snprintf(b,sizeof b,"%d",i*2);text(p,b,&inter_16,40+i*400/6,154,0xabc4d5);}
  auto div=lv_obj_create(p);lv_obj_set_pos(div,4,200);lv_obj_set_size(div,472,2);lv_obj_set_style_bg_color(div,lv_color_hex(AndroidPalette::cyan),0);lv_obj_set_style_border_width(div,0,0);lv_obj_clear_flag(div,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
@@ -200,10 +211,13 @@ void captureDepth(uint32_t now,float raw){
  if(histCount&&uint32_t(now-lastDepthSample)<500)return;
  lastDepthSample=now;history[histNext]={now,raw};histNext=(histNext+1)%HIST;if(histCount<HIST)histCount++;
 }
-void renderDepth(uint32_t now,float sog,float raw,bool held,uint32_t age,double performance){
+void renderDepth(uint32_t now,float sog,float raw,bool held,uint32_t age){
  char b[72];
- if(isfinite(sog))snprintf(b,sizeof b,"%.1f",sog*KNOTS);else strcpy(b,"--");lv_label_set_text(sogValue,b);center(sogValue,91);
- if(isfinite(performance))snprintf(b,sizeof b,"GPS / kn | STW %.0f%% ORC",performance);else strcpy(b,"GPS / kn | STW target --");lv_label_set_text(stwPerformance,b);center(stwPerformance,139);
+ if(isfinite(sog))snprintf(b,sizeof b,"%.1f",sog*KNOTS);else strcpy(b,"--");lv_label_set_text(sogValue,b);lv_obj_update_layout(sogValue);lv_obj_set_pos(sogValue,150-lv_obj_get_width(sogValue)/2,85-lv_obj_get_height(sogValue)/2);
+ polarPerformanceText(b,sizeof b);lv_label_set_text(stwPerformance,b);lv_obj_update_layout(stwPerformance);lv_obj_set_pos(stwPerformance,150-lv_obj_get_width(stwPerformance)/2,133-lv_obj_get_height(stwPerformance)/2);
+ if(isfinite(polarTarget))snprintf(b,sizeof b,"%.1f",polarTarget);else strcpy(b,"--");
+ lv_label_set_text(polarTargetValue,b);lv_obj_update_layout(polarTargetValue);lv_obj_set_pos(polarTargetValue,374-lv_obj_get_width(polarTargetValue)/2,85-lv_obj_get_height(polarTargetValue)/2);
+ lv_label_set_text(polarBasisValue,polarWaterBasis?"STW / kn":"STW / kn (est.)");lv_obj_update_layout(polarBasisValue);lv_obj_set_pos(polarBasisValue,374-lv_obj_get_width(polarBasisValue)/2,132-lv_obj_get_height(polarBasisValue)/2);
  lv_bar_set_value(speedBar,isfinite(sog)?int(fminf(120,sog*KNOTS*10)):0,LV_ANIM_OFF);
  float offset=offsetTenths*.1f,clearance=isfinite(raw)&&offsetSet?raw+offset:NAN;
  if(isfinite(clearance))snprintf(b,sizeof b,"%.1f m",clearance);else strcpy(b,"--");
@@ -419,7 +433,8 @@ void buildPolar(){
  text(p,"180°",&inter_16,240,354);
  text(p,"90° P",&inter_16,55,209);text(p,"90° S",&inter_16,425,209);
  polarScaleLabel=text(p,"Rings: 2 kn",&inter_16,240,367,0xa1b5c9);
- for(int i=0;i<PB;i++){char b[12];snprintf(b,sizeof b,"%d kn",4*(i+1));text(p,b,&inter_16,65+(i%4)*116,384+(i/4)*18,polarColors[i]);}
+ for(int i=0;i<7;i++){char b[12];snprintf(b,sizeof b,"%d kn",int(ApplesPolar::rows[i][0]));text(p,b,&inter_16,65+(i%4)*116,384+(i/4)*18,polarColors[i]);}
+ text(p,"Samples",&inter_16,413,402,0xffffff);
  polarCount=text(p,"0 stable samples",&inter_16,240,421,0xa1b5c9);
  auto m=depthButton(p,"WATER / STW",8,435,228,40,polarModeToggle);polarModeLabel=lv_obj_get_child(m,0);lv_obj_set_style_text_font(polarModeLabel,&inter_16,0);
  auto r=depthButton(p,"START SAILING",244,435,228,40,polarToggle);polarRecordLabel=lv_obj_get_child(r,0);lv_obj_set_style_text_font(polarRecordLabel,&inter_16,0);
@@ -429,8 +444,8 @@ void drawPolar(uint32_t now,const char* status){
  lv_label_set_text(polarStatus,status);center(polarStatus,42);
  float maximum=0;uint64_t count=0;
  for(auto& band:polar.bins[polarMode])for(auto& z:band){count+=z.n;if(z.n)maximum=fmaxf(maximum,z.mean);}
- float scale=fmaxf(8,ceilf(maximum/4)*4);float step=scale/4;
- char b[64];snprintf(b,sizeof b,"Rings %.0f kn | Observed average",step);lv_label_set_text(polarScaleLabel,b);center(polarScaleLabel,367);
+ float scale=fmaxf(12,ceilf(maximum/4)*4);float step=scale/4;
+ char b[64];snprintf(b,sizeof b,"Rings %.0f kn | ORC STW reference",step);lv_label_set_text(polarScaleLabel,b);center(polarScaleLabel,367);
  snprintf(b,sizeof b,"%llu samples | %s",(unsigned long long)count,polarSaveError?"SAVE ERROR":!SD_IsMounted()?"flash only":polarSdError?"SD ERROR":"SD + flash");lv_label_set_text(polarCount,b);center(polarCount,421);
  if(!polarPixels)return;
  auto bg=lv_color_hex(0x071722),grid=lv_color_hex(0x234653);
@@ -440,17 +455,38 @@ void drawPolar(uint32_t now,const char* status){
   polarPixels[y*PW+x]=ring?grid:bg;
  }
  for(int a=0;a<360;a+=30)polarLine(PCX,PCY,PCX+int(PR*sinf(a*RAD)),PCY-int(PR*cosf(a*RAD)),grid);
+ // Draw the actual seven ORC target curves before any observed samples.
+ for(int w=0;w<7;w++){
+   auto col=lv_color_hex(tint(polarColors[w]));
+   const auto& row=ApplesPolar::rows[w];
+   for(int side=-1;side<=1;side+=2){
+     for(int j=1;j<19;j+=2){
+       float a=side*row[j]*RAD,aa=side*row[j+2]*RAD;
+       float r=row[j+1]*PR/scale,rr=row[j+3]*PR/scale;
+       int x=PCX+int(r*sinf(a)),y=PCY-int(r*cosf(a));
+       int xx=PCX+int(rr*sinf(aa)),yy=PCY-int(rr*cosf(aa));
+       polarLine(x,y,xx,yy,col);polarLine(x+1,y,xx+1,yy,col);
+     }
+   }
+ }
  for(int w=0;w<PB;w++){
-  auto col=lv_color_hex(polarColors[w]);
+   auto col=lv_color_hex(tint(0xffffff));
   for(int a=0;a<PA;a++){
    auto z=polar.bins[polarMode][w][a];if(!z.n)continue;
    float angle=a*10*RAD,r=z.mean*PR/scale;
    int x=PCX+int(r*sinf(angle)),y=PCY-int(r*cosf(angle));
    // Only connect adjacent measured sectors; never invent missing angles.
-   auto next=polar.bins[polarMode][w][(a+1)%PA];
-   if(z.n>=3&&next.n>=3){float rr=next.mean*PR/scale,aa=(a+1)*10*RAD;polarLine(x,y,PCX+int(rr*sinf(aa)),PCY-int(rr*cosf(aa)),col);}
+   // White observed dots are visually distinct from reference curves.
+   // No invented connections between observed samples.
    int dot=z.n>=3?2:1;for(int dy=-dot;dy<=dot;dy++)for(int dx=-dot;dx<=dot;dx++)if(dx*dx+dy*dy<=dot*dot)pixel(x+dx,y+dy,col);
   }
+ }
+ // A crosshair marks current observed speed only on the matching data basis.
+ if(isfinite(polarWind)&&isfinite(polarAngle)&&isfinite(polarActual)&&polarActual<=scale&&((polarMode==0)==polarWaterBasis)){
+   float a=polarAngle*RAD,r=polarActual*PR/scale;
+   int x=PCX+int(r*sinf(a)),y=PCY-int(r*cosf(a));
+   auto col=lv_color_hex(tint(0xffffff));
+   polarLine(x-5,y,x+5,y,col);polarLine(x,y-5,x,y+5,col);
  }
  lv_obj_invalidate(polarCanvas);
 }
@@ -553,6 +589,16 @@ void instrument_poll(){
   tws=hypotf(x,y);if(tws>=.01f)twa=wrap(atan2f(y,x)/RAD-h);
  }
  gatewayPublish(now,n,mag,aws,awa,tws,twa,s);
+ polarTarget=polarPct=polarActual=polarWind=polarAngle=NAN;polarWaterBasis=false;
+ if(!motor&&!trueWindEstimated&&swing.phase==CompassSwing::Idle){
+   double pw=tws*KNOTS,pa=twa,actual=s*KNOTS;
+   if(windPair&&fresh(n.waterSpeed,now)&&isfinite(n.waterSpeed.a)&&n.waterSpeed.a>=0){
+     double stw=n.waterSpeed.a,wx=aws*cosf(awa*RAD)-stw,wy=aws*sinf(awa*RAD);
+     pw=hypot(wx,wy)*KNOTS;pa=atan2(wy,wx)/RAD;actual=stw*KNOTS;polarWaterBasis=true;
+   }
+   polarActual=actual;polarWind=pw;polarAngle=pa;
+   polarTarget=ApplesPolar::speed(pw,pa);polarPct=ApplesPolar::percent(pw,pa,actual);
+ }
  uint32_t frameStart=micros();updateV013(now,n,mag,aws,awa,tws,twa,s);
  if(lv_scr_act()==pages[0])show(0,aws,displayAwa,windPair?"":!isfinite(aws)&&!isfinite(awa)?"NO WIND DATA":!isfinite(aws)?"NO WIND SPEED":"NO WIND ANGLE");
  if(lv_scr_act()==pages[1])show(1,tws,displayTwa,why);
@@ -565,12 +611,7 @@ void instrument_poll(){
  float shown=held?n.lastGoodDepth.a:depth;
  float graphDepth=held&&depthAge<5000?n.lastGoodDepth.a:depth;
  captureDepth(now,graphDepth);
- double performance=NAN;
- if(!motor&&windPair&&fresh(n.waterSpeed,now)&&isfinite(n.waterSpeed.a)){
-  double stw=n.waterSpeed.a,wx=aws*cosf(awa*RAD)-stw,wy=aws*sinf(awa*RAD);
-  performance=ApplesPolar::percent(hypot(wx,wy)*KNOTS,atan2(wy,wx)/RAD,stw*KNOTS);
- }
- if(lv_scr_act()==pages[4])renderDepth(now,s,shown,held,held?uint32_t(now-n.lastGoodDepth.at):0,performance);
+ if(lv_scr_act()==pages[4])renderDepth(now,s,shown,held,held?uint32_t(now-n.lastGoodDepth.at):0);
  pollPolar(now,n,tws,twa,s,motor);
  // Keep anchor monitoring running even when another page is displayed.
  if(now-lastAnchor>=1000){lastAnchor=now;anchor_display_update(2,lat,lon,c,s,depth);}
