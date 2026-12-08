@@ -109,7 +109,7 @@ void mountChange(lv_event_t* e){mountYaw=lv_dropdown_get_selected(lv_event_get_t
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY SETTINGS · V0.18",&inter_24,240,24);
+ text(controls,"DISPLAY SETTINGS · V0.19",&inter_24,240,24);
  text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
  char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);
