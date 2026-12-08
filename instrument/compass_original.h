@@ -7,6 +7,9 @@ lv_color_t* compassPixels=nullptr;lv_obj_t* compassCanvas=nullptr;
 lv_obj_t *compassNums[12]={},*compassHeelNums[7]={},*compassHeelDir=nullptr,*compassHeading=nullptr,*compassRef=nullptr,*compassHeelValue=nullptr,*compassAws=nullptr,*compassTws=nullptr,*compassWp=nullptr,*compassRelativeWind=nullptr;
 lv_obj_t* compassWindUnits[2]={};
 lv_obj_t* compassGuidance=nullptr;
+constexpr int MARK_SIZE=40;
+static lv_color_t steeringPixels[2][MARK_SIZE*MARK_SIZE];
+static lv_obj_t* steeringMarkers[2]={};
 
 constexpr uint32_t CB=AndroidPalette::background,CF=AndroidPalette::speed,CL=AndroidPalette::rim,CM=AndroidPalette::muted,CR=AndroidPalette::port,CG=AndroidPalette::trueWind,CA=AndroidPalette::apparent,CY=AndroidPalette::heading;
 CP cp(float a,float r){return {240+r*sinf(a*RAD),208-r*cosf(a*RAD)};}
@@ -18,11 +21,22 @@ void cRing(CP p,float r,float w,lv_color_t c){float lo=(r-w*.5f)*(r-w*.5f),hi=(r
 float cCross(CP a,CP b,CP p){return (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x);}
 void cTriangle(CP a,CP b,CP d,lv_color_t col){int x0=floorf(fminf(a.x,fminf(b.x,d.x))),x1=ceilf(fmaxf(a.x,fmaxf(b.x,d.x))),y0=floorf(fminf(a.y,fminf(b.y,d.y))),y1=ceilf(fmaxf(a.y,fmaxf(b.y,d.y)));for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){CP p{float(x),float(y)};float f=cCross(a,b,p),g=cCross(b,d,p),h=cCross(d,a,p);if((f>=0&&g>=0&&h>=0)||(f<=0&&g<=0&&h<=0))cPixel(x,y,col);}}
 void cArrow(float a,float r,bool open,lv_color_t color,lv_color_t bg){CP tip=cp(a,r-33),l=cp(a-4.4f,r),q=cp(a+4.4f,r);cTriangle(tip,l,q,open?bg:color);if(open){cLine(tip,l,4,color);cLine(l,q,4,color);cLine(q,tip,4,color);}}
-void cVmgArrow(double angle,lv_color_t fg,lv_color_t bg){
- if(!isfinite(angle))return;
- // Inner marker points outward to meet the fixed bow marker, without covering the rose labels.
- cTriangle(cp(angle,192),cp(angle-4.2,174),cp(angle+4.2,174),bg);
- cTriangle(cp(angle,190),cp(angle-3.3,176),cp(angle+3.3,176),fg);
+// Foreground marker canvases ensure the triangles remain above every compass number and wind pointer.
+void steeringMarker(int i,CP a,CP b,CP d,bool visible){
+ auto o=steeringMarkers[i];if(!o)return;
+ if(!visible){lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN);return;}
+ int x0=int(floorf(fminf(a.x,fminf(b.x,d.x))))-2,y0=int(floorf(fminf(a.y,fminf(b.y,d.y))))-2;
+ lv_color_t white=lv_color_hex(tint(0xffffff)),clear=LV_COLOR_CHROMA_KEY;
+ for(int y=0;y<MARK_SIZE;y++)for(int x=0;x<MARK_SIZE;x++){
+   CP p{float(x+x0),float(y+y0)};float f=cCross(a,b,p),g=cCross(b,d,p),h=cCross(d,a,p);
+   steeringPixels[i][y*MARK_SIZE+x]=((f>=0&&g>=0&&h>=0)||(f<=0&&g<=0&&h<=0))?white:clear;
+ }
+ lv_obj_set_pos(o,x0,y0);lv_obj_clear_flag(o,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(o);lv_obj_invalidate(o);
+}
+void updateSteeringMarkers(bool heading,double target){
+ steeringMarker(0,{240,14},{228,1},{252,1},heading);
+ if(isfinite(target))steeringMarker(1,cp(target,192),cp(target-4.2,174),cp(target+4.2,174),true);
+ else steeringMarker(1,{0,0},{0,0},{0,0},false);
 }
 lv_obj_t* cLabel(lv_obj_t* p,const char* s,const lv_font_t* f,int x,int y,uint32_t col,bool backing=false){auto o=text(p,s,f,x,y,col);if(backing){lv_obj_set_style_bg_opa(o,LV_OPA_COVER,0);lv_obj_set_style_bg_color(o,lv_color_hex(CB),0);}return o;}
 void cPosition(lv_obj_t* o,CP p){lv_obj_update_layout(o);lv_obj_set_pos(o,int(p.x)-lv_obj_get_width(o)/2,int(p.y)-lv_obj_get_height(o)/2);}
@@ -48,6 +62,10 @@ void buildMainCompass(lv_obj_t* p){
  compassHeelValue=cLabel(p,"--",&inter_48,240,318,CF);
  compassHeelDir=cLabel(p,"IMU LOST",&inter_16,240,352,CR);
  compassGuidance=cLabel(p,"VMG: WAITING FOR DATA",&inter_16,240,382,CM);
+ for(int i=0;i<2;i++){
+  steeringMarkers[i]=lv_canvas_create(p);lv_canvas_set_buffer(steeringMarkers[i],steeringPixels[i],MARK_SIZE,MARK_SIZE,LV_IMG_CF_TRUE_COLOR_CHROMA_KEYED);
+  lv_canvas_fill_bg(steeringMarkers[i],LV_COLOR_CHROMA_KEY,LV_OPA_COVER);lv_obj_clear_flag(steeringMarkers[i],LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);lv_obj_add_flag(steeringMarkers[i],LV_OBJ_FLAG_GESTURE_BUBBLE|LV_OBJ_FLAG_HIDDEN);
+ }
 
 }
 void cWind(lv_obj_t* o,const char* b,bool left){
@@ -91,9 +109,7 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
   if(isfinite(awa))cArrow(awa,210,false,blue,bg);
   if(isfinite(twa))cArrow(twa,225,true,green,bg);
   if(isfinite(bearing)){auto q=cp(bearing,194);cDisk(q,11,bg);cDisk(q,9,yellow);}
-  // Draw both contrasting white markers after the other compass symbols.
-  cVmgArrow(target,lv_color_hex(tint(0xffffff)),bg);
-  if(haveHeading)cTriangle({240,14},{228,1},{252,1},lv_color_hex(tint(0xffffff)));
+  // Steering triangles are drawn on independent foreground canvases.
   for(int i=-45;i<45;i++)cLine(hp(i),hp(i+1),14,mut);
   for(int i=-45;i<45;i++)cLine(hp(i),hp(i+1),9,lv_color_hex(tint(0x17232c)));
   for(int a=-45;a<=45;a+=5){CP q=hp(a);cLine({q.x,q.y+9},{q.x,q.y+(a%15==0?19.f:14.f)},2,a<0?red:a>0?green:fg);}
@@ -115,5 +131,6 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
  if(status)snprintf(b,sizeof b,"%s",status);
  else snprintf(b,sizeof b,"%s %03d%s",best.waypoint?"WP VMG":"WIND VMG",int(lroundf(wrap(h+target)))%360,polarWaterBasis?"":" EST");
  cText(compassGuidance,b,{240,382},CM);
+ updateSteeringMarkers(haveHeading,target);
 
 }
