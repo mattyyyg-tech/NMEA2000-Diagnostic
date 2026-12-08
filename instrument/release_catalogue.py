@@ -12,6 +12,7 @@ known={
  '0.16':'cc338fb2335f893710930892845e8c5e8d9ed91a0ae3d873e425544e76e3ecd1',
 }
 descriptions={
+ '0.20':'All seven ORC reference polar curves, actual versus target speed percentage and GPS estimate fallback.',
  '0.13':'Compass, weather, guided calibration and Wi-Fi gateway.',
  '0.14':'Original compass layout and independent apparent wind decoding.',
  '0.15':'AIS vessel list, live details and CPA/TCPA.',
