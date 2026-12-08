@@ -6,7 +6,7 @@ struct CP {float x,y;};
 lv_color_t* compassPixels=nullptr;lv_obj_t* compassCanvas=nullptr;
 lv_obj_t *compassNums[12]={},*compassHeelNums[7]={},*compassHeelDir=nullptr,*compassHeading=nullptr,*compassRef=nullptr,*compassHeelValue=nullptr,*compassAws=nullptr,*compassTws=nullptr,*compassWp=nullptr,*compassRelativeWind=nullptr;
 lv_obj_t* compassWindUnits[2]={};
-constexpr uint32_t CB=0x080a0c,CF=0xffffff,CL=0x53616e,CM=0xaab8c5,CR=0xff4a52,CG=0x55e47d,CA=0x42b4ff,CY=0xffdf27;
+constexpr uint32_t CB=AndroidPalette::background,CF=AndroidPalette::speed,CL=AndroidPalette::rim,CM=AndroidPalette::muted,CR=AndroidPalette::port,CG=AndroidPalette::trueWind,CA=AndroidPalette::apparent,CY=AndroidPalette::heading;
 CP cp(float a,float r){return {240+r*sinf(a*RAD),208-r*cosf(a*RAD)};}
 CP hp(float a){return {240+a*3.82f,443-.017f*a*a};}
 void cPixel(int x,int y,lv_color_t c){if(x>=0&&x<480&&y>=0&&y<480)compassPixels[y*480+x]=c;}
@@ -88,7 +88,7 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
  for(int i=0;i<12;i++){auto o=compassNums[i];float a=i*30-(haveHeading?h:0);snprintf(b,sizeof b,"%s",names[i]);lv_obj_set_style_text_font(o,i%3==0?&inter_48:&inter_24,0);lv_obj_set_style_bg_color(o,lv_color_hex(tint(CB)),0);cText(o,b,cp(a,164),i==0?CR:CF);hide(o,distanceMode&&i%3);}
  if(isfinite(aws))snprintf(b,sizeof b,"%.1f",aws*KNOTS);else strcpy(b,"--");cWind(compassAws,b,true);lv_obj_set_style_text_color(compassAws,lv_color_hex(tint(isfinite(aws)?CA:CM)),0);
  if(isfinite(tws))snprintf(b,sizeof b,"%.1f",tws*KNOTS);else strcpy(b,"--");cWind(compassTws,b,false);lv_obj_set_style_text_color(compassTws,lv_color_hex(tint(isfinite(tws)?CG:CM)),0);
- if(haveHeading)snprintf(b,sizeof b,"%03d°",int(lroundf(wrap(h)))%360);else strcpy(b,"--");cText(compassHeading,b,{240,217},CF);
+ if(haveHeading)snprintf(b,sizeof b,"%03d°",int(lroundf(wrap(h)))%360);else strcpy(b,"--");cText(compassHeading,b,{240,217},CY);
  cText(compassRef,haveHeading?(magnetic?"MAGNETIC":"TRUE"):(magnetic?"NORTH UP - MAGNETIC":"NORTH UP - TRUE"),{240,270},CM);
  if(wp&&isfinite(bearing))snprintf(b,sizeof b,"WP %03d° %c",int(lroundf(roseWrap(bearing+h)))%360,magnetic?'M':'T');else strcpy(b,wp?"WP: REFERENCE UNAVAILABLE":"");cText(compassWp,b,{240,110},CY);hide(compassWp,!wp);
  if(!haveHeading){char ab[12],tb[12];if(isfinite(awa))snprintf(ab,sizeof ab,"%03d",int(lroundf(roseWrap(awa)))%360);else strcpy(ab,"--");if(isfinite(twa))snprintf(tb,sizeof tb,"%03d",int(lroundf(roseWrap(twa)))%360);else strcpy(tb,"--");snprintf(b,sizeof b,"ARROWS REL TO BOW%s",trueWindEstimated?" / TWA EST":"");cText(compassRelativeWind,b,{240,137},CM);}if(haveHeading&&trueWindEstimated)cText(compassRelativeWind,"TRUE WIND: STATIONARY EST.",{240,137},CM);hide(compassRelativeWind,haveHeading&&!trueWindEstimated);
