@@ -52,4 +52,15 @@ inline Steering steering(double w,double twa,double relativeWp,bool waypointActi
  }
  return result;
 }
+
+struct BestCourse {double angle;bool waypoint;};
+inline BestCourse bestCourse(double w,double twa,double relativeWp,bool waypointActive){
+ auto t=steering(w,twa,relativeWp,waypointActive);
+ if(waypointActive){
+  if(std::isfinite(t.portVmg)&&(!std::isfinite(t.starboardVmg)||t.portVmg>t.starboardVmg+1e-7))return {t.port,true};
+  if(std::isfinite(t.starboardVmg)&&(!std::isfinite(t.portVmg)||t.starboardVmg>t.portVmg+1e-7))return {t.starboard,true};
+ }
+ if(std::isfinite(t.port)&&std::isfinite(t.starboard))return {std::fabs(t.port)<=std::fabs(t.starboard)?t.port:t.starboard,waypointActive};
+ return {NAN,false};
+}
 }
