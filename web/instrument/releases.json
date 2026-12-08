@@ -1,6 +1,15 @@
 {
-  "latest": "0.23",
+  "latest": "0.24",
   "releases": [
+    {
+      "version": "0.24",
+      "description": "Foreground steering markers, true-wind and waypoint diagnostics, full-size speed with performance percentage below.",
+      "manifest": "manifest-v024.json",
+      "binary": "instrument-v0.24-0a80c9c3bb50.bin",
+      "sha256": "0a80c9c3bb50b272ce8e3752264dacb88554b8425fea294d4304149680008d1d",
+      "size": 2856896,
+      "checksum": "SHA256-v024.txt"
+    },
     {
       "version": "0.23",
       "description": "Four-quadrant numerical dashboard with compact polar percentage beside speed; clean compass and single moving waypoint VMG marker.",
@@ -36,15 +45,6 @@
       "sha256": "24b4377eac0b84162ed1566be33c7bb3e2a416652282b8835db0eeca8fe79281",
       "size": 2849616,
       "checksum": "SHA256-v020.txt"
-    },
-    {
-      "version": "0.19",
-      "description": "Android colour palette and Apples II ORC water-speed performance targets (experimental).",
-      "manifest": "manifest-v019.json",
-      "binary": "instrument-v0.19-0acd5a1a7bf3.bin",
-      "sha256": "0acd5a1a7bf3665b01313408ea8a3bd57d6f1c352ff786f838b09813dfd2358b",
-      "size": 2847376,
-      "checksum": "SHA256-v019.txt"
     }
   ]
 }
