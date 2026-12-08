@@ -70,7 +70,7 @@ s=replace(s,'#include "ais_display.h"','#include "ais_display.h"\n#include "Mari
 s=replace(s,'// Static shapes (LVGL keeps pointers to these; same for every screen)','#include "marine_ais_store.h"\n// Static shapes (LVGL keeps pointers to these; same for every screen)')
 s=replace(s,'bool due = (a_last_redraw[n] == 0) || since >= 30000;','bool due = (a_last_redraw[n] == 0) || since >= 30000 || range_idx != a_ring_range[n];')
 s=replace(s,'        int visible_count = 0;','        int visible_count = 0;\n        if(n==3){marine_visible_count=0;marine_visible_range=range;marine_plotted_at=now;}')
-s=replace(s,'                    visible_count++;','                    visible_count++;\n                    if(n==3 && marine_visible_count<AIS_MAX_TARGETS){auto& info=marine_visible[marine_visible_count++];marine_fill(info,tg);info.distance=dist_m/1852.0f;info.bearing=brg;}')
+s=replace(s,'                    visible_count++;','                    visible_count++;\n                    if(n==3 && marine_visible && marine_visible_count<AIS_MAX_TARGETS){auto& info=marine_visible[marine_visible_count++];marine_fill(info,tg);info.distance=dist_m/1852.0f;info.bearing=brg;}')
 s=replace(s,'float ta = (tg.cog - rot) * DEG_TO_RAD;','float ta = (isfinite(tg.cog)?tg.cog-rot:0) * DEG_TO_RAD;')
 p.write_text(s,encoding='utf-8')
 p=src/'nmea2000_config.cpp'
