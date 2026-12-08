@@ -617,7 +617,7 @@ void instrument_begin(){
  anchor_display_create(2);ais_display_create(3);
  aisMode=text(pages[3],"NORTH UP - NO HEADING",&inter_16,240,12,0xffbb45);
  {Preferences p;if(p.begin("keeldepth",true)){uint32_t k=p.getUInt("config",0);p.end();int m=(k>>8)&255,o=int(k&255)-100;if((k&0xffff0000u)==0x4b440000u&&o>=-100&&o<=100&&(m==1||m==2||m==3||m==10)){offsetTenths=o;historyMinutes=m;offsetSet=true;}}}
- buildSpeedDepth();loadPolar();buildPolar();buildExtras();buildV013();buildFourMetrics();
+ marine_ais_allocate();buildSpeedDepth();loadPolar();buildPolar();buildExtras();buildV013();buildFourMetrics();
  for(auto p:pages)bubble(p);
  buildControls();buildDepthPanel();buildWardrobe();aisBuildList();
  lv_scr_load(pages[6]);gatewayBoot();enable_nmea2000();if(!gatewayClient())initSensors();
