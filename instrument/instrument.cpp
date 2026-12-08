@@ -28,6 +28,8 @@
 #include "WindFields.h"
 #include "WaypointRose.h"
 #include "StationaryWind.h"
+#include "apples_polar.h"
+#include "android_palette.h"
 
 extern void marine_wifi_decode(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const uint8_t* b,int len);
 namespace {
@@ -71,7 +73,7 @@ void lineStyle(lv_obj_t* o,uint32_t c,int w){lv_obj_set_style_line_color(o,lv_co
 lv_obj_t* lineObj(lv_obj_t* p,lv_point_t* pts,int n,uint32_t c,int w){auto o=lv_line_create(p);lv_obj_set_pos(o,0,0);lv_line_set_points(o,pts,n);lineStyle(o,c,w);lv_obj_clear_flag(o,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_flag(o,LV_OBJ_FLAG_GESTURE_BUBBLE);return o;}
 void makeFace(){}
 void buildDial(int i){
- auto p=pages[i];auto ring=lv_obj_create(p);lv_obj_remove_style_all(ring);lv_obj_set_size(ring,446,446);lv_obj_set_pos(ring,17,17);lv_obj_set_style_radius(ring,LV_RADIUS_CIRCLE,0);lv_obj_set_style_border_width(ring,2,0);lv_obj_set_style_border_color(ring,lv_color_hex(0x53616e),0);lv_obj_clear_flag(ring,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
+ auto p=pages[i];auto ring=lv_obj_create(p);lv_obj_remove_style_all(ring);lv_obj_set_size(ring,446,446);lv_obj_set_pos(ring,17,17);lv_obj_set_style_radius(ring,LV_RADIUS_CIRCLE,0);lv_obj_set_style_border_width(ring,2,0);lv_obj_set_style_border_color(ring,lv_color_hex(AndroidPalette::rim),0);lv_obj_clear_flag(ring,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
  for(int r=0;r<7;r++)for(int j=0;j<16;j++){auto d=lv_obj_create(p);windDots[i][r][j]=d;lv_obj_remove_style_all(d);lv_obj_set_size(d,4,4);lv_obj_set_style_radius(d,LV_RADIUS_CIRCLE,0);lv_obj_set_style_bg_opa(d,LV_OPA_COVER,0);themed(d,0xff4a52,true);lv_obj_clear_flag(d,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);}
  for(int j=0;j<72;j++){windTick[i][j][0]=polarPt(j*5,j%6==0?200:j%2==0?207:213);windTick[i][j][1]=polarPt(j*5,221);windTicks[i][j]=lineObj(p,windTick[i][j],2,0xffffff,j%6==0?3:1);}
  for(int j=0;j<12;j++){int a=j*30;auto q=polarPt(a,180);char b[12];snprintf(b,sizeof b,"%d",a>180?360-a:a);windLabels[i][j]=text(p,b,&inter_24,q.x,q.y,a>180?0xff4a52:a>0&&a<180?0x55e47d:0xffffff);}
@@ -127,6 +129,7 @@ DepthPoint history[HIST]={};unsigned histNext=0,histCount=0;
 uint32_t lastDepthSample=0,lastGraphDraw=0;
 int offsetTenths=0,draftOffset=0,historyMinutes=3,draftMinutes=3;
 bool offsetSet=false;
+lv_obj_t* stwPerformance=nullptr;
 lv_obj_t *depthPanel=nullptr,*sogValue=nullptr,*depthValue=nullptr,*depthInfo=nullptr,*speedBar=nullptr,*graph=nullptr,*graphInfo=nullptr,*axis[4]={},*offsetLabel=nullptr,*saveStatus=nullptr,*minuteButtons[4]={};
 lv_color_t* graphPixels=nullptr;
 float latestRaw=NAN;
@@ -160,7 +163,7 @@ lv_obj_t* depthButton(lv_obj_t* p,const char* t,int x,int y,int w,int h,lv_event
 void buildDepthPanel(){
  depthPanel=lv_obj_create(lv_layer_top());lv_obj_set_size(depthPanel,480,480);lv_obj_set_pos(depthPanel,0,0);
  lv_obj_clear_flag(depthPanel,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
- lv_obj_set_style_bg_color(depthPanel,lv_color_hex(0x0b141f),0);lv_obj_set_style_bg_opa(depthPanel,LV_OPA_COVER,0);lv_obj_set_style_pad_all(depthPanel,0,0);lv_obj_set_style_border_width(depthPanel,0,0);lv_obj_set_style_radius(depthPanel,0,0);
+ lv_obj_set_style_bg_color(depthPanel,lv_color_hex(AndroidPalette::settings),0);lv_obj_set_style_bg_opa(depthPanel,LV_OPA_COVER,0);lv_obj_set_style_pad_all(depthPanel,0,0);lv_obj_set_style_border_width(depthPanel,0,0);lv_obj_set_style_radius(depthPanel,0,0);
  text(depthPanel,"DEPTH SETTINGS",&inter_24,240,33);
  text(depthPanel,"TRANSDUCER TO KEEL OFFSET",&inter_24,240,78);
  offsetLabel=text(depthPanel,"+0.0 m",&inter_24,240,133);
@@ -177,15 +180,15 @@ void buildDepthPanel(){
  lv_obj_add_flag(depthPanel,LV_OBJ_FLAG_HIDDEN);
 }
 void buildSpeedDepth(){
- auto p=pages[4];lv_obj_set_style_bg_color(p,lv_color_hex(0x050d16),0);
- lv_obj_set_style_border_color(p,lv_color_hex(0x00cfe8),0);lv_obj_set_style_border_width(p,2,0);lv_obj_set_style_border_post(p,true,0);lv_obj_set_style_radius(p,8,0);
+ auto p=pages[4];lv_obj_set_style_bg_color(p,lv_color_hex(AndroidPalette::depthBackground),0);
+ lv_obj_set_style_border_color(p,lv_color_hex(AndroidPalette::cyan),0);lv_obj_set_style_border_width(p,2,0);lv_obj_set_style_border_post(p,true,0);lv_obj_set_style_radius(p,8,0);
  text(p,"SPEED OVER GROUND",&inter_24,240,25);
  sogValue=text(p,"--",&inter_72,240,91);
- text(p,"GPS / kn",&inter_16,240,139,0xa1b5c9);
- speedBar=lv_bar_create(p);lv_obj_set_size(speedBar,400,14);lv_obj_set_pos(speedBar,40,169);lv_bar_set_range(speedBar,0,120);lv_bar_set_value(speedBar,0,LV_ANIM_OFF);lv_obj_set_style_bg_color(speedBar,lv_color_hex(0x153448),LV_PART_MAIN);lv_obj_set_style_bg_color(speedBar,lv_color_hex(0x00d7f0),LV_PART_INDICATOR);lv_obj_clear_flag(speedBar,LV_OBJ_FLAG_CLICKABLE);
+ stwPerformance=text(p,"GPS / kn | STW target --",&inter_16,240,139,AndroidPalette::muted);
+ speedBar=lv_bar_create(p);lv_obj_set_size(speedBar,400,14);lv_obj_set_pos(speedBar,40,169);lv_bar_set_range(speedBar,0,120);lv_bar_set_value(speedBar,0,LV_ANIM_OFF);lv_obj_set_style_bg_color(speedBar,lv_color_hex(0x153448),LV_PART_MAIN);lv_obj_set_style_bg_color(speedBar,lv_color_hex(AndroidPalette::speed),LV_PART_INDICATOR);lv_obj_clear_flag(speedBar,LV_OBJ_FLAG_CLICKABLE);
  for(int i=0;i<=6;i++){char b[8];snprintf(b,sizeof b,"%d",i*2);text(p,b,&inter_16,40+i*400/6,154,0xabc4d5);}
- auto div=lv_obj_create(p);lv_obj_set_pos(div,4,200);lv_obj_set_size(div,472,2);lv_obj_set_style_bg_color(div,lv_color_hex(0x00cfe8),0);lv_obj_set_style_border_width(div,0,0);lv_obj_clear_flag(div,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
- text(p,"DEPTH BELOW KEEL",&inter_24,240,223);
+ auto div=lv_obj_create(p);lv_obj_set_pos(div,4,200);lv_obj_set_size(div,472,2);lv_obj_set_style_bg_color(div,lv_color_hex(AndroidPalette::cyan),0);lv_obj_set_style_border_width(div,0,0);lv_obj_clear_flag(div,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
+ text(p,"DEPTH BELOW KEEL",&inter_24,240,223,AndroidPalette::depth);
  depthValue=text(p,"--",&inter_72,240,282);
  depthInfo=text(p,"SET KEEL OFFSET",&inter_16,240,327,0xa1b5c9);
  graphPixels=(lv_color_t*)heap_caps_malloc(GW*GH*sizeof(lv_color_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
@@ -197,9 +200,10 @@ void captureDepth(uint32_t now,float raw){
  if(histCount&&uint32_t(now-lastDepthSample)<500)return;
  lastDepthSample=now;history[histNext]={now,raw};histNext=(histNext+1)%HIST;if(histCount<HIST)histCount++;
 }
-void renderDepth(uint32_t now,float sog,float raw,bool held,uint32_t age){
+void renderDepth(uint32_t now,float sog,float raw,bool held,uint32_t age,double performance){
  char b[72];
  if(isfinite(sog))snprintf(b,sizeof b,"%.1f",sog*KNOTS);else strcpy(b,"--");lv_label_set_text(sogValue,b);center(sogValue,91);
+ if(isfinite(performance))snprintf(b,sizeof b,"GPS / kn | STW %.0f%% ORC",performance);else strcpy(b,"GPS / kn | STW target --");lv_label_set_text(stwPerformance,b);center(stwPerformance,139);
  lv_bar_set_value(speedBar,isfinite(sog)?int(fminf(120,sog*KNOTS*10)):0,LV_ANIM_OFF);
  float offset=offsetTenths*.1f,clearance=isfinite(raw)&&offsetSet?raw+offset:NAN;
  if(isfinite(clearance))snprintf(b,sizeof b,"%.1f m",clearance);else strcpy(b,"--");
@@ -207,7 +211,7 @@ void renderDepth(uint32_t now,float sog,float raw,bool held,uint32_t age){
  // A short dropout is visually indistinguishable from the last live reading.
  // After five seconds, alternate amber with the normal colour at 1 Hz.
  bool stale=held&&age>=5000;
- uint32_t normalColor=isfinite(clearance)&&clearance<=1?0xff3838:0xffffff;
+ uint32_t normalColor=isfinite(clearance)&&clearance<=1?AndroidPalette::shallow:AndroidPalette::depth;
  bool amberPhase=stale;
  lv_obj_set_style_text_color(depthValue,lv_color_hex(amberPhase?0xffbb45:normalColor),0);
  if(!offsetSet)snprintf(b,sizeof b,"SET KEEL OFFSET%s",stale?" | LAST DATA":"");
@@ -349,7 +353,7 @@ void legacyWardrobe(lv_event_t*){applyRig(-1);}
 void buildWardrobe(){
  wardrobe=lv_obj_create(lv_layer_top());lv_obj_set_size(wardrobe,480,480);lv_obj_set_pos(wardrobe,0,0);
  lv_obj_clear_flag(wardrobe,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
- lv_obj_set_style_bg_color(wardrobe,lv_color_hex(0x0b141f),0);lv_obj_set_style_bg_opa(wardrobe,LV_OPA_COVER,0);lv_obj_set_style_pad_all(wardrobe,0,0);lv_obj_set_style_border_width(wardrobe,0,0);lv_obj_set_style_radius(wardrobe,0,0);
+ lv_obj_set_style_bg_color(wardrobe,lv_color_hex(AndroidPalette::settings),0);lv_obj_set_style_bg_opa(wardrobe,LV_OPA_COVER,0);lv_obj_set_style_pad_all(wardrobe,0,0);lv_obj_set_style_border_width(wardrobe,0,0);lv_obj_set_style_radius(wardrobe,0,0);
  text(wardrobe,"SAIL WARDROBE",&inter_24,240,27);
  text(wardrobe,"HEADSAIL",&inter_24,240,67);
  for(int i=0;i<4;i++)headButtons[i]=depthButton(wardrobe,headsails[i],14+(i%2)*232,86+(i/2)*62,220,54,wardrobeHead,(void*)intptr_t(i));
@@ -405,7 +409,7 @@ void polarLine(int x0,int y0,int x1,int y1,lv_color_t c){
  while(true){pixel(x0,y0,c);if(x0==x1&&y0==y1)break;int e=2*err;if(e>=dy){err+=dy;x0+=sx;}if(e<=dx){err+=dx;y0+=sy;}}
 }
 void buildPolar(){
- auto p=pages[5];lv_obj_set_style_bg_color(p,lv_color_hex(0x050d16),0);
+ auto p=pages[5];lv_obj_set_style_bg_color(p,lv_color_hex(AndroidPalette::depthBackground),0);
  rigLabel=text(p,"UNCLASSIFIED - SWIPE UP",&inter_24,240,18);
  polarStatus=text(p,"PAUSED - START WHEN SAILING",&inter_16,240,42,0xa1b5c9);
  polarPixels=(lv_color_t*)heap_caps_malloc(PW*PH*sizeof(lv_color_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
@@ -561,7 +565,12 @@ void instrument_poll(){
  float shown=held?n.lastGoodDepth.a:depth;
  float graphDepth=held&&depthAge<5000?n.lastGoodDepth.a:depth;
  captureDepth(now,graphDepth);
- if(lv_scr_act()==pages[4])renderDepth(now,s,shown,held,held?uint32_t(now-n.lastGoodDepth.at):0);
+ double performance=NAN;
+ if(!motor&&windPair&&fresh(n.waterSpeed,now)&&isfinite(n.waterSpeed.a)){
+  double stw=n.waterSpeed.a,wx=aws*cosf(awa*RAD)-stw,wy=aws*sinf(awa*RAD);
+  performance=ApplesPolar::percent(hypot(wx,wy)*KNOTS,atan2(wy,wx)/RAD,stw*KNOTS);
+ }
+ if(lv_scr_act()==pages[4])renderDepth(now,s,shown,held,held?uint32_t(now-n.lastGoodDepth.at):0,performance);
  pollPolar(now,n,tws,twa,s,motor);
  // Keep anchor monitoring running even when another page is displayed.
  if(now-lastAnchor>=1000){lastAnchor=now;anchor_display_update(2,lat,lon,c,s,depth);}
