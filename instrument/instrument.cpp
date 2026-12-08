@@ -445,8 +445,9 @@ void drawPolar(uint32_t now,const char* status){
  float maximum=0;uint64_t count=0;
  for(auto& band:polar.bins[polarMode])for(auto& z:band){count+=z.n;if(z.n)maximum=fmaxf(maximum,z.mean);}
  float scale=fmaxf(12,ceilf(maximum/4)*4);float step=scale/4;
- char b[64];snprintf(b,sizeof b,"Rings %.0f kn | ORC STW reference",step);lv_label_set_text(polarScaleLabel,b);center(polarScaleLabel,367);
- snprintf(b,sizeof b,"%llu samples | %s",(unsigned long long)count,polarSaveError?"SAVE ERROR":!SD_IsMounted()?"flash only":polarSdError?"SD ERROR":"SD + flash");lv_label_set_text(polarCount,b);center(polarCount,421);
+ char b[64];snprintf(b,sizeof b,"Apples II ORC STW | Rings %.0f kn",step);lv_label_set_text(polarScaleLabel,b);center(polarScaleLabel,367);
+ char pct[32];polarPerformanceText(pct,sizeof pct);
+ snprintf(b,sizeof b,"%llu samples | %s | %s",(unsigned long long)count,polarSaveError?"SAVE ERROR":!SD_IsMounted()?"flash only":polarSdError?"SD ERROR":"SD + flash",pct);lv_label_set_text(polarCount,b);center(polarCount,421);
  if(!polarPixels)return;
  auto bg=lv_color_hex(0x071722),grid=lv_color_hex(0x234653);
  for(int y=0;y<PH;y++)for(int x=0;x<PW;x++){
@@ -503,7 +504,7 @@ void pollPolar(uint32_t now,const Nav& n,float tws,float twa,float sog,bool moto
   else{samplePolar(now,0,ww*KNOTS,wa,stw*KNOTS);samplePolar(now,1,tws*KNOTS,twa,sog*KNOTS);}
  }
  if(polarDirty&&now-polarLastSave>=120000){polarLastSave=now;persistPolar();}
- const char* status=activeRig<0?"POLAR - SWIPE UP TO SELECT SAILS":!polarRecord?"PAUSED - START WHEN SAILING":motor?"PAUSED - ENGINE RUNNING":
+ const char* status=activeRig<0?"ORC REFERENCE - SWIPE UP FOR SAILS":!polarRecord?"ORC REFERENCE - RECORDING PAUSED":motor?"PAUSED - ENGINE RUNNING":
    polarMode==0?(!isfinite(stw)?"WAITING FOR WATER SPEED":!isfinite(wa)?"WAITING FOR WIND":"RECORDING STABLE SAILING"):
    (!isfinite(twa)?"WAITING FOR GPS / HEADING":"RECORDING STABLE SAILING");
  if(lv_scr_act()==pages[5])drawPolar(now,status);
