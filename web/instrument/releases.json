@@ -1,6 +1,15 @@
 {
-  "latest": "0.25",
+  "latest": "0.26",
   "releases": [
+    {
+      "version": "0.26",
+      "description": "PSRAM working buffers, on-demand AIS details, SD polar archives and expanded memory diagnostics.",
+      "manifest": "manifest-v026.json",
+      "binary": "instrument-v0.26-27cbb3f8ab70.bin",
+      "sha256": "27cbb3f8ab701095376a673bcdc6994528a9db0074ee3158aff9ca1c11f2c9a4",
+      "size": 2859296,
+      "checksum": "SHA256-v026.txt"
+    },
     {
       "version": "0.25",
       "description": "Three-second hold of last valid depth on numerical dashboard; invalid samples do not extend hold.",
@@ -36,15 +45,6 @@
       "sha256": "fca2711ea42d3a8fbc72b11f4bb6db53171115c2ff330f6d3a653825dbd9d456",
       "size": 2854112,
       "checksum": "SHA256-v022.txt"
-    },
-    {
-      "version": "0.21",
-      "description": "Automatic ORC no-go sectors, two-tack steering markers, polar performance diagnostics and persistent gateway defaults.",
-      "manifest": "manifest-v021.json",
-      "binary": "instrument-v0.21-69c2d68aca29.bin",
-      "sha256": "69c2d68aca29aaa1a1d81bdcde81a359dd19760d33cab292e2ac8f163414337d",
-      "size": 2853680,
-      "checksum": "SHA256-v021.txt"
     }
   ]
 }
