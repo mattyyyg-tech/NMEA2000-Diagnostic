@@ -12,6 +12,8 @@ marker=re.search(r'(?m)^\s*// Initialize RGB565 binary image decoder[^\n]*',s)
 assert marker and 'Lvgl_Init();' in s[:marker.start()]
 p.write_text('void instrument_begin();\nvoid instrument_poll();\n'+s[:marker.start()]+'\n    instrument_begin();\n}\n\nvoid loop() {\n    instrument_poll();\n    Lvgl_Loop();\n    power_key_loop();\n    delay(1);\n}\n',encoding='utf-8')
 shutil.copy2(Path(__file__).with_name('instrument.cpp'),src/'instrument.cpp')
+for name in ('apples_polar.h','android_palette.h'):
+    shutil.copy2(Path(__file__).with_name(name),src/name)
 p=src/'nmea2000_config.cpp'
 s=p.read_text(encoding='utf-8-sig')
 s=replace(s,'static void handle_n2k_msg(const tN2kMsg& msg) {\n    n2k_msg_count++;','extern void instrument_receive(uint32_t p,const uint8_t* b,int len);\nstatic void handle_n2k_msg(const tN2kMsg& msg) {\n    instrument_receive(msg.PGN,msg.Data,msg.DataLen);\n    n2k_msg_count++;')
