@@ -41,7 +41,7 @@ void gatewayBoot(){
    if(!p.isKey("mode"))p.putUChar("mode",gwMode);
    p.end();
  }
- if(gwMode==GW_MASTER){gwQueue=xQueueCreate(32,sizeof(GwQueued));WiFi.mode(WIFI_AP);gwReady=gwQueue&&WiFi.softAP(gwSsid.c_str(),gwPass.c_str(),6,0,4);if(gwReady){gwWeb.on("/data.json",HTTP_GET,[]{gwWeb.sendHeader("Cache-Control","no-store");gwWeb.send(200,"application/json",gwPayload);});gwWeb.on("/",HTTP_GET,[]{gwWeb.send(200,"text/html","<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Marine instruments</title><style>body{background:#080a0b;color:white;font:24px Arial}pre{white-space:pre-wrap;font-size:18px}</style><h2>Marine instruments</h2><p>Read-only live data (SI units and degrees)</p><pre id=d>Waiting</pre><script>async function f(){try{let r=await fetch('/data.json',{cache:'no-store'});if(!r.ok)throw 0;document.getElementById('d').textContent=JSON.stringify(await r.json(),null,2)}catch(e){document.getElementById('d').textContent='DATA LOST'}setTimeout(f,1000)}f()</script>");});gwWeb.begin();}}
+ if(gwMode==GW_MASTER){gwPayload.reserve(1024);gwQueue=xQueueCreate(32,sizeof(GwQueued));WiFi.mode(WIFI_AP);gwReady=gwQueue&&WiFi.softAP(gwSsid.c_str(),gwPass.c_str(),6,0,4);if(gwReady){gwWeb.on("/data.json",HTTP_GET,[]{gwWeb.sendHeader("Cache-Control","no-store");gwWeb.send(200,"application/json",gwPayload);});gwWeb.on("/",HTTP_GET,[]{gwWeb.send(200,"text/html","<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Marine instruments</title><style>body{background:#080a0b;color:white;font:24px Arial}pre{white-space:pre-wrap;font-size:18px}</style><h2>Marine instruments</h2><p>Read-only live data (SI units and degrees)</p><pre id=d>Waiting</pre><script>async function f(){try{let r=await fetch('/data.json',{cache:'no-store'});if(!r.ok)throw 0;document.getElementById('d').textContent=JSON.stringify(await r.json(),null,2)}catch(e){document.getElementById('d').textContent='DATA LOST'}setTimeout(f,1000)}f()</script>");});gwWeb.begin();}}
  else if(gwMode==GW_CLIENT){WiFi.mode(WIFI_STA);WiFi.setAutoReconnect(true);WiFi.begin(gwSsid.c_str(),gwPass.c_str());}
  else WiFi.mode(WIFI_OFF);
 }
@@ -71,7 +71,7 @@ void gatewayPublish(uint32_t now,const Nav& n,float mag,float aws,float awa,floa
  put("latitude_deg",fresh(n.position,now)?n.position.a:NAN);put("longitude_deg",fresh(n.position,now)?n.position.b:NAN);put("depth_transducer_m",fresh(n.depth,now)?n.depth.a:NAN);
  put("waypoint_bearing_deg",fresh(n.waypoint,now)?n.waypoint.a:NAN);j["waypoint_reference"]=fresh(n.waypoint,now)?(n.waypoint.b==0?"true":"magnetic"):"unknown";
  put("pressure_hpa",a.flags&4?pressure:NAN);put("temperature_c",a.flags&4?temp:NAN);put("humidity_pct",a.flags&4?humidity:NAN);
- gwPayload="";serializeJson(j,gwPayload);gwSend(gwJson,GW_JSON,(const uint8_t*)gwPayload.c_str(),gwPayload.length());
+ gwPayload.remove(0);serializeJson(j,gwPayload);gwSend(gwJson,GW_JSON,(const uint8_t*)gwPayload.c_str(),gwPayload.length());
 }
 void gwClose(lv_event_t*){if(gwPanel){lv_obj_del(gwPanel);gwPanel=nullptr;gwKeyboard=nullptr;}}
 void gwSave(lv_event_t*){
