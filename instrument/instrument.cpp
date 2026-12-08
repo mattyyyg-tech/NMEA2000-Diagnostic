@@ -306,6 +306,31 @@ void rigName(char* b,size_t len,int rig){
  if(rig<0)snprintf(b,len,"UNCLASSIFIED - SWIPE UP");
  else snprintf(b,len,"%s / %s",headsails[rig/3],mainsails[rig%3]);
 }
+// A verified SD archive is supplementary to the current flash copy.
+// Keep the flash recovery copy until migration has been tested on the boat.
+uint32_t polarChecksum(const void* p,size_t n){
+ const uint8_t* b=static_cast<const uint8_t*>(p);uint32_t h=2166136261u;
+ while(n--){h^=*b++;h*=16777619u;}return h;
+}
+bool readPolarSD(int rig,CompactPolar* data){
+ if(!SD_IsMounted()||!data||rig<0||rig>=12)return false;
+ char path[48];snprintf(path,sizeof path,"/sdcard/polar-rig-%d.bin",rig);
+ FILE* f=fopen(path,"rb");if(!f)return false;
+ uint32_t checksum=0;bool ok=fread(data,1,sizeof *data,f)==sizeof *data&&fread(&checksum,1,sizeof checksum,f)==sizeof checksum&&fgetc(f)==EOF;
+ fclose(f);return ok&&data->magic==RIG_MAGIC&&checksum==polarChecksum(data,sizeof *data);
+}
+bool archivePolarSD(int rig,const CompactPolar* data){
+ if(!SD_IsMounted()||!data||rig<0||rig>=12)return false;
+ char path[48],tmp[48],bak[48];snprintf(path,sizeof path,"/sdcard/polar-rig-%d.bin",rig);snprintf(tmp,sizeof tmp,"/sdcard/polar-rig-%d.tmp",rig);snprintf(bak,sizeof bak,"/sdcard/polar-rig-%d.bak",rig);
+ FILE* f=fopen(tmp,"wb");if(!f)return false;
+ uint32_t checksum=polarChecksum(data,sizeof *data);
+ bool ok=fwrite(data,1,sizeof *data,f)==sizeof *data&&fwrite(&checksum,1,sizeof checksum,f)==sizeof checksum;
+ if(fclose(f)!=0)ok=false;if(!ok){remove(tmp);return false;}
+ remove(bak);bool hadOld=rename(path,bak)==0;
+ if(rename(tmp,path)!=0){if(hadOld)rename(bak,path);remove(tmp);return false;}
+ // Flash is still authoritative; retain prior SD snapshot for recovery.
+ return true;
+}
 bool persistPolar(){
  if(!polarDirty)return true;
  if(!polar||!compactPolar)return false;
@@ -320,6 +345,7 @@ bool persistPolar(){
   }
   char key[12];rigKey(key,activeRig);
   ok=p.putBytes(key,compactPolar,sizeof *compactPolar)==sizeof *compactPolar;
+  if(ok&&SD_IsMounted()&&!archivePolarSD(activeRig,compactPolar))polarSdError=true;
  }
  p.end();
  polarSaveError=!ok;if(ok)polarDirty=false;return ok;
@@ -335,9 +361,11 @@ bool loadRig(int rig){
   if(len)ok=len==sizeof next&&p.getBytes("bins1",&next,sizeof next)==sizeof next&&next.magic==POLAR_MAGIC;
  }else{
   char key[12];rigKey(key,rig);size_t len=p.getBytesLength(key);
-  if(len){
-   ok=len==sizeof *compactPolar&&p.getBytes(key,compactPolar,sizeof *compactPolar)==sizeof *compactPolar&&compactPolar->magic==RIG_MAGIC;
-   if(ok)for(int m=0;m<2;m++)for(int w=0;w<PB;w++)for(int j=0;j<PA;j++){
+  bool loaded=false;
+  if(len){loaded=len==sizeof *compactPolar&&p.getBytes(key,compactPolar,sizeof *compactPolar)==sizeof *compactPolar&&compactPolar->magic==RIG_MAGIC;ok=loaded;}
+  else if(SD_IsMounted()){char path[48];snprintf(path,sizeof path,"/sdcard/polar-rig-%d.bin",rig);FILE* probe=fopen(path,"rb");if(probe){fclose(probe);loaded=readPolarSD(rig,compactPolar);ok=loaded;}}
+  if(loaded){
+   for(int m=0;m<2;m++)for(int w=0;w<PB;w++)for(int j=0;j<PA;j++){
     auto q=compactPolar->bins[m][w][j];auto& z=next.bins[m][w][j];
     if(q.n&&q.mean<=q.best&&q.best<=4000){z.n=q.n;z.mean=q.mean*.01f;z.best=q.best*.01f;}
    }
