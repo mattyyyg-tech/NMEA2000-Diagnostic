@@ -6,7 +6,7 @@ struct CP {float x,y;};
 lv_color_t* compassPixels=nullptr;lv_obj_t* compassCanvas=nullptr;
 lv_obj_t *compassNums[12]={},*compassHeelNums[7]={},*compassHeelDir=nullptr,*compassHeading=nullptr,*compassRef=nullptr,*compassHeelValue=nullptr,*compassAws=nullptr,*compassTws=nullptr,*compassWp=nullptr,*compassRelativeWind=nullptr;
 lv_obj_t* compassWindUnits[2]={};
-lv_obj_t *compassSog=nullptr,*compassPolarPct=nullptr,*compassPolarTarget=nullptr;
+lv_obj_t *compassSog=nullptr,*compassPolarPct=nullptr,*compassPolarTarget=nullptr,*compassVmgStatus=nullptr;
 constexpr uint32_t CB=AndroidPalette::background,CF=AndroidPalette::speed,CL=AndroidPalette::rim,CM=AndroidPalette::muted,CR=AndroidPalette::port,CG=AndroidPalette::trueWind,CA=AndroidPalette::apparent,CY=AndroidPalette::heading;
 CP cp(float a,float r){return {240+r*sinf(a*RAD),208-r*cosf(a*RAD)};}
 CP hp(float a){return {240+a*3.82f,443-.017f*a*a};}
@@ -17,6 +17,11 @@ void cRing(CP p,float r,float w,lv_color_t c){float lo=(r-w*.5f)*(r-w*.5f),hi=(r
 float cCross(CP a,CP b,CP p){return (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x);}
 void cTriangle(CP a,CP b,CP d,lv_color_t col){int x0=floorf(fminf(a.x,fminf(b.x,d.x))),x1=ceilf(fmaxf(a.x,fmaxf(b.x,d.x))),y0=floorf(fminf(a.y,fminf(b.y,d.y))),y1=ceilf(fmaxf(a.y,fmaxf(b.y,d.y)));for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){CP p{float(x),float(y)};float f=cCross(a,b,p),g=cCross(b,d,p),h=cCross(d,a,p);if((f>=0&&g>=0&&h>=0)||(f<=0&&g<=0&&h<=0))cPixel(x,y,col);}}
 void cArrow(float a,float r,bool open,lv_color_t color,lv_color_t bg){CP tip=cp(a,r-33),l=cp(a-4.4f,r),q=cp(a+4.4f,r);cTriangle(tip,l,q,open?bg:color);if(open){cLine(tip,l,4,color);cLine(l,q,4,color);cLine(q,tip,4,color);}}
+void cVmgArrow(double angle,lv_color_t fg,lv_color_t bg){
+ if(!isfinite(angle))return;
+ cTriangle(cp(angle,205),cp(angle-3.5,182),cp(angle+3.5,182),bg);
+ cTriangle(cp(angle,202),cp(angle-2.5,185),cp(angle+2.5,185),fg);
+}
 lv_obj_t* cLabel(lv_obj_t* p,const char* s,const lv_font_t* f,int x,int y,uint32_t col,bool backing=false){auto o=text(p,s,f,x,y,col);if(backing){lv_obj_set_style_bg_opa(o,LV_OPA_COVER,0);lv_obj_set_style_bg_color(o,lv_color_hex(CB),0);}return o;}
 void cPosition(lv_obj_t* o,CP p){lv_obj_update_layout(o);lv_obj_set_pos(o,int(p.x)-lv_obj_get_width(o)/2,int(p.y)-lv_obj_get_height(o)/2);}
 void cText(lv_obj_t* o,const char* s,CP p,uint32_t col){lv_label_set_text(o,s);lv_obj_set_style_text_color(o,lv_color_hex(tint(col)),0);cPosition(o,p);}
@@ -46,6 +51,7 @@ void buildMainCompass(lv_obj_t* p){
  cLabel(p,"ORC TARGET",&inter_16,430,352,CM);
  compassPolarTarget=cLabel(p,"-- kn",&inter_24,430,374,CF);
  cLabel(p,"STW",&inter_16,430,395,CM);
+ compassVmgStatus=cLabel(p,"VMG --",&inter_16,240,382,CM);
 }
 void cWind(lv_obj_t* o,const char* b,bool left){
  auto u=compassWindUnits[left?0:1];lv_label_set_text(o,b);lv_obj_update_layout(u);
@@ -74,16 +80,20 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
  auto mode=chooseRose(mag,trueH,bt,bm,v);
  bool haveHeading=mode.headingUp,magnetic=mode.ref==1,haveHeel=att&&isfinite(displayHeel);
  float h=mode.rotation,bearing=waypointAngle(mode,bt,bm,v);
+ float sectorLimit=polarLimit(false),sectorCenter=polarAutoNoGo?guidanceAngle:awa;
+ auto targets=ApplesPolar::steering(guidanceWind,guidanceAngle,haveHeading?bearing:NAN,wp);
+
  if(compassPixels){
   lv_color_t bg=lv_color_hex(tint(CB)),fg=lv_color_hex(tint(CF)),mut=lv_color_hex(tint(CL)),red=lv_color_hex(tint(CR)),green=lv_color_hex(tint(CG)),blue=lv_color_hex(tint(CA)),yellow=lv_color_hex(tint(CY));
   for(int i=0;i<480*480;i++)compassPixels[i]=bg;
-  if(isfinite(awa))for(int r=131;r<=181;r+=8)for(int j=0;j<=14;j++)cDisk(cp(awa-noGo+2.f*noGo*j/14,r),1.9f,red);
+  if(isfinite(sectorCenter)&&isfinite(sectorLimit))for(int r=131;r<=181;r+=8)for(int j=0;j<=14;j++)cDisk(cp(sectorCenter-sectorLimit+2.f*sectorLimit*j/14,r),1.9f,red);
   cRing({240,208},203,2,mut);
   for(int i=0;i<72;i++){float a=i*5-(haveHeading?h:0);cLine(cp(a,i%6==0?185:i%2==0?191:196),cp(a,202),i%6==0?3:1.5f,fg);}
   if(haveHeading)cTriangle({240,1},{229,19},{251,19},fg);
   if(isfinite(awa))cArrow(awa,210,false,blue,bg);
   if(isfinite(twa))cArrow(twa,225,true,green,bg);
   if(isfinite(bearing)){auto q=cp(bearing,194);cDisk(q,11,bg);cDisk(q,9,yellow);}
+  cVmgArrow(targets.port,fg,bg);cVmgArrow(targets.starboard,fg,bg);
   for(int i=-45;i<45;i++)cLine(hp(i),hp(i+1),14,mut);
   for(int i=-45;i<45;i++)cLine(hp(i),hp(i+1),9,lv_color_hex(tint(0x17232c)));
   for(int a=-45;a<=45;a+=5){CP q=hp(a);cLine({q.x,q.y+9},{q.x,q.y+(a%15==0?19.f:14.f)},2,a<0?red:a>0?green:fg);}
@@ -104,6 +114,8 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
  if(fresh(n.gps,now)&&isfinite(n.gps.b))snprintf(b,sizeof b,"%.1f kn",n.gps.b*KNOTS);else strcpy(b,"-- kn");
  cText(compassSog,b,{59,370},CF);
  polarPerformanceText(b,sizeof b);cText(compassPolarPct,b,{64,391},CM);
+ if(isfinite(targets.port)||isfinite(targets.starboard))snprintf(b,sizeof b,"%s%s",wp?"WP VMG":"POLAR VMG",polarWaterBasis?"":" EST.");else snprintf(b,sizeof b,"VMG UNAVAILABLE");
+ cText(compassVmgStatus,b,{240,382},CM);
  if(isfinite(polarTarget))snprintf(b,sizeof b,"%.1f kn",polarTarget);else strcpy(b,"-- kn");
  cText(compassPolarTarget,b,{430,374},CF);
 }
