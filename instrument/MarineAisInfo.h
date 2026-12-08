@@ -10,6 +10,7 @@ typedef struct {
 #ifdef __cplusplus
 extern "C" {
 #endif
+void marine_ais_allocate();
 int marine_ais_snapshot(int screen,MarineAisInfo* out,int cap,float* range,uint32_t* plotted_at);
 bool marine_ais_lookup(const char* id,MarineAisInfo* out);
 void marine_ais_dynamic(uint32_t mmsi,uint8_t cls,float heading,float rot,uint8_t navStatus,bool accuracy,bool raim);
