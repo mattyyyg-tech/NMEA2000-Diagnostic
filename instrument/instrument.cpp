@@ -115,20 +115,26 @@ void brightnessChangedEvent(lv_event_t* e){
 void saveDisplay(){Preferences p;if(p.begin("v013display",false)){p.putUChar("palette",paletteMode);p.putBool("distance",distanceMode);p.putUChar("damping",dampingTenths);p.putUChar("nogo",noGo);p.putBool("autoVMG",polarAutoNoGo);p.putUChar("mount",mountYaw);p.end();}}
 void selectPalette(lv_event_t* e){paletteMode=lv_dropdown_get_selected(lv_event_get_target(e));recolor();saveDisplay();}
 void selectDistance(lv_event_t* e){distanceMode=lv_obj_has_state(lv_event_get_target(e),LV_STATE_CHECKED);saveDisplay();}
-lv_obj_t *dampText=nullptr,*noGoText=nullptr;
+lv_obj_t *dampText=nullptr,*noGoText=nullptr,*noGoSlider=nullptr,*noGoDegrees=nullptr;
 void dampingChange(lv_event_t* e){dampingTenths=lv_slider_get_value(lv_event_get_target(e));char b[32];snprintf(b,sizeof b,"DAMPING %.1f s",dampingTenths*.1f);lv_label_set_text(dampText,b);saveDisplay();}
-void noGoChange(lv_event_t* e){polarAutoNoGo=lv_dropdown_get_selected(lv_event_get_target(e))==0;noGo=35;saveDisplay();}
+void noGoRefresh(){
+ if(polarAutoNoGo){lv_obj_add_state(noGoSlider,LV_STATE_DISABLED);lv_label_set_text(noGoDegrees,"AUTO: ORC");}
+ else{lv_obj_clear_state(noGoSlider,LV_STATE_DISABLED);lv_label_set_text_fmt(noGoDegrees,"+/- %d deg",noGo);}
+}
+void noGoChange(lv_event_t* e){polarAutoNoGo=lv_dropdown_get_selected(lv_event_get_target(e))==0;noGoRefresh();saveDisplay();}
+void noGoDegreesChange(lv_event_t* e){noGo=lv_slider_get_value(lv_event_get_target(e));noGoRefresh();if(lv_event_get_code(e)==LV_EVENT_RELEASED)saveDisplay();}
 void mountChange(lv_event_t* e){mountYaw=lv_dropdown_get_selected(lv_event_get_target(e));saveDisplay();}
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY SETTINGS · V0.21",&inter_24,240,24);
+ text(controls,"DISPLAY SETTINGS · V0.22",&inter_24,240,24);
  text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
  char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);
  auto slider=lv_slider_create(controls);lv_obj_set_size(slider,400,12);lv_obj_set_pos(slider,40,177);lv_slider_set_range(slider,5,100);lv_slider_set_value(slider,brightness,LV_ANIM_OFF);lv_obj_add_event_cb(slider,brightnessChangedEvent,LV_EVENT_VALUE_CHANGED,nullptr);
  snprintf(b,sizeof b,"DAMPING %.1f s",dampingTenths*.1f);dampText=text(controls,b,&inter_16,240,216);auto d=lv_slider_create(controls);lv_obj_set_size(d,400,12);lv_obj_set_pos(d,40,239);lv_slider_set_range(d,0,20);lv_slider_set_value(d,dampingTenths,LV_ANIM_OFF);lv_obj_add_event_cb(d,dampingChange,LV_EVENT_RELEASED,nullptr);
- noGoText=text(controls,"NO-GO ZONE",&inter_16,92,288);auto n=lv_dropdown_create(controls);lv_dropdown_set_options(n,"AUTO POLAR VMG\nFIXED 35 DEGREES");lv_obj_set_size(n,230,42);lv_obj_set_pos(n,224,267);lv_dropdown_set_selected(n,polarAutoNoGo?0:1);lv_obj_add_event_cb(n,noGoChange,LV_EVENT_VALUE_CHANGED,nullptr);
+ noGoText=text(controls,"NO-GO ZONE",&inter_16,92,274);auto n=lv_dropdown_create(controls);lv_dropdown_set_options(n,"AUTO POLAR VMG\nMANUAL DEGREES");lv_obj_set_size(n,230,36);lv_obj_set_pos(n,224,256);lv_dropdown_set_selected(n,polarAutoNoGo?0:1);lv_obj_add_event_cb(n,noGoChange,LV_EVENT_VALUE_CHANGED,nullptr);
+ noGoDegrees=text(controls,"",&inter_16,88,311);noGoSlider=lv_slider_create(controls);lv_obj_set_size(noGoSlider,214,12);lv_obj_set_pos(noGoSlider,230,305);lv_slider_set_range(noGoSlider,25,60);lv_slider_set_value(noGoSlider,noGo,LV_ANIM_OFF);lv_obj_add_event_cb(noGoSlider,noGoDegreesChange,LV_EVENT_VALUE_CHANGED,nullptr);lv_obj_add_event_cb(noGoSlider,noGoDegreesChange,LV_EVENT_RELEASED,nullptr);noGoRefresh();
  text(controls,"IMU FORWARD",&inter_16,88,347);auto yaw=lv_dropdown_create(controls);lv_dropdown_set_options(yaw,"+Y BOW / +Z UP\n+X BOW / +Z UP\n-Y BOW / +Z UP\n-X BOW / +Z UP\n+Z BOW / +Y UP\n-Z BOW / +Y UP\n+Z BOW / -Y UP\n-Z BOW / -Y UP");lv_dropdown_set_selected(yaw,mountYaw);lv_obj_set_size(yaw,230,42);lv_obj_set_pos(yaw,224,327);lv_obj_add_event_cb(yaw,mountChange,LV_EVENT_VALUE_CHANGED,nullptr);
  auto wifi=lv_btn_create(controls);lv_obj_set_size(wifi,214,65);lv_obj_set_pos(wifi,14,393);lv_obj_add_event_cb(wifi,gatewaySettings,LV_EVENT_CLICKED,nullptr);auto wl=lv_label_create(wifi);lv_label_set_text(wl,"WI-FI SETUP");lv_obj_set_style_text_font(wl,&inter_24,0);lv_obj_center(wl);
  auto back=lv_btn_create(controls);lv_obj_set_size(back,214,65);lv_obj_set_pos(back,252,393);lv_obj_add_event_cb(back,closeControls,LV_EVENT_CLICKED,nullptr);auto l=lv_label_create(back);lv_label_set_text(l,"RETURN");lv_obj_set_style_text_font(l,&inter_24,0);lv_obj_center(l);
