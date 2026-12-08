@@ -22,4 +22,34 @@ inline double speed(double w,double a){int i=bracket(w);if(i<0||!std::isfinite(a
 inline double percent(double w,double a,double actual){double t=speed(w,a);if(!std::isfinite(actual)||actual<0||!std::isfinite(t)||t<=0)return NAN;return 100*actual/t;}
 inline double beat(double w){int i=bracket(w);return i<0?NAN:edge(i,fraction(i,w),1);}
 inline double run(double w){int i=bracket(w);return i<0?NAN:lerp(runs[i],runs[i+1],fraction(i,w));}
+
+inline double apparentBeat(double w){
+ const double a=beat(w),v=speed(w,a),r=0.017453292519943295;
+ if(!std::isfinite(a)||!std::isfinite(v))return NAN;
+ return std::atan2(w*std::sin(a*r),w*std::cos(a*r)+v)/r;
+}
+// Relative-to-bow heading on each tack. Waypoint targets maximize predicted VMG
+// independently on each tack, and are not offered if progress is non-positive.
+struct Steering {double port,starboard,portVmg,starboardVmg;};
+inline Steering steering(double w,double twa,double relativeWp,bool waypointActive){
+ Steering result={NAN,NAN,NAN,NAN};
+ int i=bracket(w);if(i<0||!std::isfinite(twa)||(waypointActive&&!std::isfinite(relativeWp)))return result;
+ const double wind=signedAngle(twa),lo=beat(w),hi=edge(i,fraction(i,w),19),r=0.017453292519943295;
+ if(!waypointActive){
+   double a=std::fabs(wind)<=90?lo:run(w);
+   result.port=signedAngle(wind+a);result.starboard=signedAngle(wind-a);
+   return result;
+ }
+ for(int side=-1;side<=1;side+=2){
+   double best=0,course=NAN;int n=int(std::ceil(hi-lo));
+   for(int k=0;k<=n;k++){
+     double a=std::fmin(hi,lo+k),c=signedAngle(wind-side*a);
+     double v=speed(w,a)*std::cos(signedAngle(c-relativeWp)*r);
+     if(v>best+1e-7){best=v;course=c;}
+   }
+   if(side<0){result.port=course;result.portVmg=std::isfinite(course)?best:NAN;}
+   else{result.starboard=course;result.starboardVmg=std::isfinite(course)?best:NAN;}
+ }
+ return result;
+}
 }
