@@ -14,8 +14,9 @@ public final class ApplesPolar {
  private static final double[] RUN={140.7,149.2,148.2,155.2,169.2,180,180};
  static double lerp(double a,double b,double f){return a+(b-a)*f;}
  public static double signed(double a){return Math.IEEEremainder(a,360);}
- static int bracket(double w){if(!Double.isFinite(w)||w<6||w>20)return -1;for(int i=0;i<6;i++)if(w<=ROWS[i+1][0])return i;return 5;}
- static double fraction(int i,double w){return (w-ROWS[i][0])/(ROWS[i+1][0]-ROWS[i][0]);}
+ public static boolean estimated(double w){return Double.isFinite(w)&&w>0&&(w<6||w>20);}
+ static int bracket(double w){if(!Double.isFinite(w)||w<=0)return -1;for(int i=0;i<6;i++)if(w<=ROWS[i+1][0])return i;return 5;}
+ static double fraction(int i,double w){return (Math.max(6,Math.min(20,w))-ROWS[i][0])/(ROWS[i+1][0]-ROWS[i][0]);}
  static double edge(int i,double f,int j){return lerp(ROWS[i][j],ROWS[i+1][j],f);}
  static double row(int i,double a){double[] r=ROWS[i];if(a<=r[1])return r[2];for(int j=3;j<r.length;j+=2)if(a<=r[j])return lerp(r[j-1],r[j+1],(a-r[j-2])/(r[j]-r[j-2]));return r[r.length-1];}
  public static double speed(double w,double a){int i=bracket(w);if(i<0||!Double.isFinite(a))return Double.NaN;a=Math.abs(signed(a));double f=fraction(i,w);double lo=edge(i,f,1),hi=edge(i,f,19);if(a<lo-1e-7||a>hi+1e-7)return Double.NaN;
@@ -23,7 +24,7 @@ public final class ApplesPolar {
  double a0=a,a1=a;
  if(a<52){double t=(a-lo)/(52-lo);a0=lerp(ROWS[i][1],52,t);a1=lerp(ROWS[i+1][1],52,t);}
  else if(a>135){double t=(a-135)/(hi-135);a0=lerp(135,ROWS[i][19],t);a1=lerp(135,ROWS[i+1][19],t);}
- return lerp(row(i,a0),row(i+1,a1),f);}
+ return lerp(row(i,a0),row(i+1,a1),f)*Math.min(1,w/6);}
  /** Actual speed divided by predicted speed at the same wind angle and speed.
   * Above 100% is valid; missing or unsupported data must not produce a percentage. */
  public static double percent(double w,double a,double actual){

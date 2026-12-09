@@ -8,7 +8,7 @@ concurrency:
   group: android-apk-${{ github.ref }}
   cancel-in-progress: true
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -48,7 +48,28 @@ jobs:
           mkdir -p /tmp/performance-tests
           javac -d /tmp/performance-tests android/app/src/main/java/org/marine/companion/ApplesPolar.java android/app/src/main/java/org/marine/companion/HeelLearning.java android/tests/PerformanceTest.java
           java -cp /tmp/performance-tests org.marine.companion.PerformanceTest
+      - name: Prepare permanent signing key (if configured)
+        shell: bash
+        env:
+          KEY_B64: ${{ secrets.MARINE_SIGNING_KEY_B64 }}
+          STORE_PASSWORD: ${{ secrets.MARINE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MARINE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.MARINE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$KEY_B64" && -n "$STORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
+            umask 077
+            printf '%s' "$KEY_B64" | base64 -d > "$RUNNER_TEMP/marine-signing.jks"
+            echo "MARINE_SIGNING_STORE=$RUNNER_TEMP/marine-signing.jks" >> "$GITHUB_ENV"
+            echo "MARINE_SIGNING_READY=true" >> "$GITHUB_ENV"
+          else
+            echo "No permanent signing key configured: test artifact only, no public update." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Compile APK
+        env:
+          MARINE_STORE_PASSWORD: ${{ secrets.MARINE_STORE_PASSWORD }}
+          MARINE_KEY_ALIAS: ${{ secrets.MARINE_KEY_ALIAS }}
+          MARINE_KEY_PASSWORD: ${{ secrets.MARINE_KEY_PASSWORD }}
         timeout-minutes: 10
         shell: bash
         run: |
@@ -100,6 +121,35 @@ jobs:
           name: Marine-Instruments-v${{ env.edition }}
           path: dist/
           if-no-files-found: error
+      - name: Publish signed Android release and rolling update manifest
+        if: success() && env.MARINE_SIGNING_READY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="dist/Marine-Instruments-v$edition.apk"
+          version=$(sed -nE "s/^[[:space:]]*versionName '([0-9.]+)'.*/\1/p" android/app/build.gradle)
+          code=$(sed -nE 's/^[[:space:]]*versionCode ([0-9]+).*/\1/p' android/app/build.gradle)
+          cert=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          test -n "$cert"
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release download android-latest --pattern android-update.json --output "$RUNNER_TEMP/old-update.json"
+            test "$(jq -r .certSha256 "$RUNNER_TEMP/old-update.json")" = "$cert"
+            old=$(jq -r .versionCode "$RUNNER_TEMP/old-update.json")
+            if (( code <= old )); then echo "Already published, not replacing current release"; exit 0; fi
+          else
+            gh release create android-latest --target "$GITHUB_SHA" --title "Marine Instruments — Android downloads" --notes "Verified signed Android APKs. Download the highest version below." --latest=false
+          fi
+          hash=$(sha256sum "$apk" | cut -d' ' -f1)
+          jq -n --arg versionName "$version" --argjson versionCode "$code" --arg apk "$(basename "$apk")" --arg sha256 "$hash" --arg certSha256 "$cert" --arg notes "Marine Instruments $version. See project changelog for changes." '{versionName:$versionName,versionCode:$versionCode,apk:$apk,sha256:$sha256,certSha256:$certSha256,notes:$notes}' > dist/android-update.json
+          gh release upload android-latest "$apk" "$apk.sha256"
+          gh release upload android-latest dist/android-update.json --clobber
+          gh release edit android-latest --notes "Latest verified Android version: $version. Download $(basename "$apk"). Older APKs are kept for reference."
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/marine-signing.jks"
       - name: Preserve diagnostic logs
         if: always()
         uses: actions/upload-artifact@v4

@@ -2,12 +2,16 @@ plugins { id 'com.android.application' }
 android {
  namespace 'org.marine.companion'
  compileSdk 35
+ if (System.getenv('MARINE_SIGNING_STORE')) {
+  signingConfigs { permanent { storeFile file(System.getenv('MARINE_SIGNING_STORE')); storePassword System.getenv('MARINE_STORE_PASSWORD'); keyAlias System.getenv('MARINE_KEY_ALIAS'); keyPassword System.getenv('MARINE_KEY_PASSWORD') } }
+  buildTypes { debug { signingConfig signingConfigs.permanent } }
+ }
  defaultConfig {
   applicationId 'org.marine.companion'
   minSdk 26
   targetSdk 35
-  versionCode 27
-  versionName '0.26'
+  versionCode 28
+  versionName '0.27'
   manifestPlaceholders = [marineLabel: "Marine Instruments v" + versionName.tokenize('.').last()]
  }
 }
