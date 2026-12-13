@@ -201,12 +201,13 @@ public class MainActivity extends Activity {
  compassMetric(c,"SPEED OVER GROUND",fmt(val("sog_m_s")*1.94384449,1),"kn",right,bottomTop,side,band,SPEED_COLOR);
  }
  void fourData(Canvas c,float width,float height){
- float band=height/4f;double h=val("heading_deg"),raw=val("depth_transducer_m"),clearance=raw+effectiveOffset();String ref=frame.optString("heading_reference");boolean valid=Double.isFinite(h)&&("true".equals(ref)||"magnetic".equals(ref))&&!frame.optBoolean("calibrating",false);
+ boolean wide=width>=height*1.2f;float band=height/(wide?2f:4f),cellWidth=width/(wide?2f:1f);double h=val("heading_deg"),raw=val("depth_transducer_m"),clearance=raw+effectiveOffset();String ref=frame.optString("heading_reference");boolean valid=Double.isFinite(h)&&("true".equals(ref)||"magnetic".equals(ref))&&!frame.optBoolean("calibrating",false);
  String[] labels={"SPEED OVER GROUND","APPARENT WIND SPEED","HEADING","DEPTH BELOW KEEL"};
  String[] values={fmt(val("sog_m_s")*1.94384449,1),fmt(val("aws_m_s")*1.94384449,1),valid?String.format(Locale.US,"%03d°",Math.floorMod(Math.round(h),360)):"--",fmt(clearance,1)};
  String[] units={"knots","knots",valid?("true".equals(ref)?"TRUE":"MAGNETIC"):"HEADING UNAVAILABLE",!Double.isFinite(effectiveOffset())?"SET KEEL OFFSET":!Double.isFinite(raw)?"NO DEPTH DATA":clearance<=shallowLimit?"SHALLOW WATER • m":"metres"};
  int[] colors={SPEED_COLOR,APPARENT_COLOR,HEADING_COLOR,DEPTH_COLOR};
- for(int i=0;i<4;i++){float top=i*band;float size=band*.60f;p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setTextSize(size);float measured=p.measureText(values[i]);if(measured>width*.92f)size*=width*.92f/measured;centered(c,labels[i],width/2,top+band*.11f,Math.min(band*.14f,width*.045f),colors[i]);if(i==0)speedWithPercent(c,values[i],width/2,top+band*.53f,size,width*.92f,colors[i]);else txt(c,values[i],width/2,top+band*.72f,size,colors[i]);centered(c,units[i],width/2,top+band*.87f,Math.min(band*.13f,width*.04f),units[i].startsWith("SHALLOW WATER")?0xffff4545:colors[i]);if(i<3)line(c,8,top+band,width-8,top+band,0xff404040,1);}
+ for(int i=0;i<4;i++){float top=(wide?i/2:i)*band,x=(wide?i%2+.5f:.5f)*cellWidth;compassMetric(c,labels[i],values[i],units[i],x,top+2,cellWidth,band-4,colors[i]);}
+ if(wide){line(c,width/2,4,width/2,height-4,0xff404040,1);line(c,4,band,width-4,band,0xff404040,1);}else for(int i=1;i<4;i++)line(c,8,i*band,width-8,i*band,0xff404040,1);
  }
  double anchorLat=Double.NaN,anchorLon=Double.NaN,anchorRadius=getPreferences(0).getFloat("anchorRadius",30); int radarRange=getPreferences(0).getInt("radarRange",2);
  void radarSettings(){int[] ranges={2,4,8,10,20};new android.app.AlertDialog.Builder(MainActivity.this).setTitle("AIS radar range (NM)").setItems(new String[]{"2","4","8","10","20"},(d,i)->{radarRange=ranges[i];getPreferences(0).edit().putInt("radarRange",radarRange).apply();invalidate();}).show();}
