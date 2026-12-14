@@ -1,6 +1,8 @@
-name: Build Marine Instruments V0.16
+name: Build Marine Instruments V0.27 I2C test
 on:
   workflow_dispatch:
+  push:
+    branches: [instruments-v027-i2c-recovery]
 permissions:
   contents: write
   pages: write
@@ -46,12 +48,12 @@ jobs:
           Path('out/SHA256SUMS.txt').write_text(sha+'  instrument-full.bin\n')
           for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
               shutil.copyfile(Path('upstream')/n,Path('out')/n)
-          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.16 (experimental)','version':'0.16','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=016','offset':0}]}]},indent=2))
+          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.27 (experimental)','version':'0.27','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=027','offset':0}]}]},indent=2))
           print('Verified SHA256:',sha)
           PY
           git -C upstream rev-parse HEAD > out/upstream-commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: marine-instruments-v016-north-up
+          name: marine-instruments-v027-i2c-test
           path: out/
           if-no-files-found: error
