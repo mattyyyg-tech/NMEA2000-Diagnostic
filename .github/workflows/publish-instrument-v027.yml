@@ -1,0 +1,75 @@
+name: Publish instrument V27 I2C test
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-instrument-v027.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Verify source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh run view 49240881903 --json headSha --jq .headSha)" = a725a5ef33859642b86fe6a3dca9d52f528d90be
+          test "$(gh run view 49240881903 --json conclusion --jq .conclusion)" = success
+      - uses: actions/download-artifact@v4
+        with:
+          name: marine-instruments-v027-i2c-test
+          run-id: 49240881903
+          github-token: ${{ github.token }}
+          path: release-artifact
+      - name: Verify and publish release files
+        run: |
+          python - <<'PY'
+          import hashlib,json,shutil
+          from pathlib import Path
+          a=Path('release-artifact')
+          d=Path('web/instrument')
+          b=(a/'instrument-full.bin').read_bytes()
+          h=hashlib.sha256(b).hexdigest()
+          assert h==(a/'SHA256SUMS.txt').read_text().split()[0]
+          assert 0x100000<len(b)<16*1024*1024 and b[0]==0xe9 and b[0x8000:0x8002]==bytes.fromhex('aa50') and b[0x100000]==0xe9
+          index=json.loads((d/'releases.json').read_text())
+          assert index['latest'] in ('0.26','0.27'), 'Refusing to overwrite newer release'
+          name='instrument-v0.27-'+h[:12]+'.bin'
+          (d/name).write_bytes(b)
+          (d/'instrument-full.bin').write_bytes(b)
+          m={'name':'Marine Instruments V0.27 (experimental I2C test)','version':'0.27','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':name,'offset':0}]}]}
+          def put(n,v): (d/n).write_text(json.dumps(v,indent=2)+'\n')
+          put('manifest-v027.json',m)
+          put('manifest.json',m)
+          (d/'SHA256-v027.txt').write_text(h+'  '+name+'\n')
+          (d/'SHA256SUMS.txt').write_text(h+'  '+name+'\n')
+          put('release.json',{'version':'0.27','source_run':49240881903,'source_commit':'a725a5ef33859642b86fe6a3dca9d52f528d90be','sha256':h,'hardware_tested':False})
+          entry={'version':'0.27','description':'Experimental I2C compass test: 100 kHz bus, bounded transaction timeout and delayed IMU startup. Hardware not tested.','manifest':'manifest-v027.json','binary':name,'sha256':h,'size':len(b),'checksum':'SHA256-v027.txt'}
+          put('releases.json',{'latest':'0.27','releases':[entry]+[r for r in index['releases'] if r['version']!='0.27'][:4]})
+          print(h,len(b))
+          PY
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add web/instrument
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish verified instrument V27 I2C test"
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - run: sleep 12
+      - uses: actions/deploy-pages@v4
