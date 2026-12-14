@@ -1,0 +1,16 @@
+{
+  "name": "Marine Instruments V0.27 (experimental I2C test)",
+  "version": "0.27",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "instrument-v0.27-4671684f2f1c.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}
