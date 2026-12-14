@@ -25,16 +25,30 @@ float magneticHeading(const Nav& n,uint32_t now){if(!fresh(n.heading,now))return
 bool localHeadingValid(uint32_t now){return imuSeen&&now-imuStamp<350&&imuQuality>0&&isfinite(imuHeading);}
 bool probe(uint8_t a){Wire.beginTransmission(a);return Wire.endTransmission()==0;}
 bool reports(){return imu.enableRotationVector(50)&&imu.enableGyro(50);}
+uint32_t imuInitAt=0,lastImuPoll=0;
+bool imuInitPending=false;
 void initSensors(){
  // Existing Bailey I2C_Init already opened Wire on GPIO15/7. Do not call Wire.begin again.
  // No INT/RST pin is assigned until hardware availability is established.
+ Wire.setClock(100000);
+ Wire.setTimeOut(25);
  envOK=probe(0x77)?env.begin(0x77,&Wire):probe(0x76)?env.begin(0x76,&Wire):false;
+ imuInitAt=millis();imuInitPending=true;
+}
+void tryInitImu(){
+ if(!imuInitPending||millis()-imuInitAt<2000)return;
+ imuInitPending=false;
+ if(!digitalRead(7)||!digitalRead(15)){Serial.println("IMU skipped: I2C line held low");return;}
  if(probe(0x4b))imuOK=imu.begin(0x4b,Wire,-1,-1);
  else if(probe(0x4a))imuOK=imu.begin(0x4a,Wire,-1,-1);
+ Wire.setClock(100000);Wire.setTimeOut(25);
  if(imuOK)imuOK=reports();
+ Serial.printf("IMU init: %s\n",imuOK?"OK":"failed");
 }
 void pollSensors(){
- if(imuOK){
+ tryInitImu();
+ if(imuOK&&millis()-lastImuPoll>=20){
+ lastImuPoll=millis();
  if(imu.wasReset()){imuSeen=gyroSeen=false;imuOK=reports();}
  if(imuOK&&imu.getSensorEvent()){
  uint32_t now=millis();
