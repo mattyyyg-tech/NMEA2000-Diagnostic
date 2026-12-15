@@ -22,8 +22,7 @@ public class MainActivity extends Activity {
   long uptime=j.optLong("uptime_ms",-1), now=android.os.SystemClock.elapsedRealtime();
   if(uptime<0)return;
   if(!udp && lastUdp!=0 && now-lastUdp<1500)return;
-  if(udp)lastUdp=now;
-  if(uptime!=lastUptime){lastUptime=uptime;snapshot=new Snapshot(j,now);}
+  if(uptime!=lastUptime){if(udp)lastUdp=now;lastUptime=uptime;snapshot=new Snapshot(j,now);}
  }
  void receiveInstrument(){
   while(running){try(DatagramSocket socket=new DatagramSocket(null)){
