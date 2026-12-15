@@ -20,11 +20,18 @@ public class MainActivity extends Activity {
  volatile String activeTransport="None";
  volatile long freshUpdates=0, duplicateUpdates=0, httpFailures=0;
  volatile long firstFresh=0;
- void connectionDiagnostics(){
+ synchronized String connectionDiagnosticsText(){
   Snapshot current=snapshot; long now=android.os.SystemClock.elapsedRealtime();
   String age=current.received==0?"Never":String.format(Locale.US,"%.1f s",(now-current.received)/1000.0);
   String rate=firstFresh==0||now-firstFresh<1000?"--":String.format(Locale.US,"%.1f Hz (session average)",freshUpdates*1000.0/(now-firstFresh));
-  new android.app.AlertDialog.Builder(this).setTitle("Live connection diagnostics").setMessage("Last fresh transport: "+activeTransport+"\nLast fresh update: "+age+"\nFresh updates: "+freshUpdates+"\nUpdate rate: "+rate+"\nDuplicate timestamps: "+duplicateUpdates+"\nHTTP failures: "+httpFailures+"\nGateway: 192.168.4.1 • UDP 10113 / HTTP 80").setPositiveButton("Close",null).show();
+  return "Last fresh transport: "+activeTransport+"\nLast fresh update: "+age+"\nFresh updates: "+freshUpdates+"\nUpdate rate: "+rate+"\nDuplicate timestamps: "+duplicateUpdates+"\nHTTP failures: "+httpFailures+"\nGateway: 192.168.4.1 • UDP 10113 / HTTP 80";
+ }
+ void connectionDiagnostics(){
+  android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Live connection diagnostics").setMessage(connectionDiagnosticsText()).setPositiveButton("Close",null).create();
+  android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
+  Runnable refresh=new Runnable(){public void run(){if(!running||!dialog.isShowing())return;dialog.setMessage(connectionDiagnosticsText());handler.postDelayed(this,1000);}};
+  dialog.setOnDismissListener(d->handler.removeCallbacks(refresh));
+  dialog.show();handler.postDelayed(refresh,1000);
  }
  synchronized void acceptInstrument(JSONObject j, boolean udp){
   if(!"marine-instruments-1".equals(j.optString("protocol")))return;
