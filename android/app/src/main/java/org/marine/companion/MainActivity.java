@@ -15,7 +15,26 @@ public class MainActivity extends Activity {
  static final class Snapshot { final JSONObject data; final long received; Snapshot(JSONObject d,long t){data=d;received=t;} }
  volatile Snapshot snapshot=new Snapshot(new JSONObject(),0); long lastUptime=-1; volatile boolean running=true;
  ScheduledExecutorService worker; Gauge gauge;
- volatile DatagramSocket aisSocket; Thread aisThread;
+ volatile DatagramSocket aisSocket, instrumentSocket; Thread aisThread, instrumentThread;
+ volatile long lastUdp=0;
+ synchronized void acceptInstrument(JSONObject j, boolean udp){
+  if(!"marine-instruments-1".equals(j.optString("protocol")))return;
+  long uptime=j.optLong("uptime_ms",-1), now=android.os.SystemClock.elapsedRealtime();
+  if(uptime<0)return;
+  if(!udp && lastUdp!=0 && now-lastUdp<1500)return;
+  if(udp)lastUdp=now;
+  if(uptime!=lastUptime){lastUptime=uptime;snapshot=new Snapshot(j,now);}
+ }
+ void receiveInstrument(){
+  while(running){try(DatagramSocket socket=new DatagramSocket(null)){
+   instrumentSocket=socket;socket.setReuseAddress(true);socket.bind(new InetSocketAddress(10113));socket.setSoTimeout(1000);
+   byte[] bytes=new byte[16385];DatagramPacket packet=new DatagramPacket(bytes,bytes.length);
+   while(running){try{packet.setLength(bytes.length);socket.receive(packet);}catch(SocketTimeoutException timeout){continue;}
+    if(!"192.168.4.1".equals(packet.getAddress().getHostAddress())||packet.getLength()>16384)continue;
+    try{acceptInstrument(new JSONObject(new String(bytes,0,packet.getLength(),java.nio.charset.StandardCharsets.UTF_8)),true);}catch(org.json.JSONException malformed){/* Ignore invalid datagrams. */}
+   }
+  }catch(Exception e){if(running)try{Thread.sleep(1000);}catch(InterruptedException stop){return;}}finally{instrumentSocket=null;}}
+ }
  final java.util.concurrent.ConcurrentHashMap<Long,Snapshot> aisPositions=new java.util.concurrent.ConcurrentHashMap<>();
  volatile long aisPacketTime=0;
  void receiveAis(){
@@ -45,15 +64,15 @@ public class MainActivity extends Activity {
  void shallowSettings(){android.widget.EditText e=new android.widget.EditText(this);e.setInputType(8194);e.setText(Double.toString(shallowLimit));new android.app.AlertDialog.Builder(this).setTitle("Shallow warning clearance (m)").setView(e).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{try{double n=Double.parseDouble(e.getText().toString());if(!Double.isFinite(n)||n<0.1||n>20)throw new IllegalArgumentException();shallowLimit=n;getPreferences(0).edit().putFloat("shallowLimit",(float)n).apply();gauge.invalidate();}catch(Exception ex){android.widget.Toast.makeText(this,"Enter 0.1–20 m",0).show();}}).show();}
  void label(String title){android.widget.TextView t=new android.widget.TextView(this);t.setText(title);t.setTextColor(Color.WHITE);t.setTextSize(16);drawer.addView(t);}
  void choice(String title,String key,String[] options){label(title);android.widget.Spinner sp=new android.widget.Spinner(this);android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,options);sp.setAdapter(adapter);sp.setSelection(Math.max(0,Math.min(options.length-1,getPreferences(0).getInt(key,0))));drawer.addView(sp);sp.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> p){}public void onItemSelected(android.widget.AdapterView<?> p,View v,int i,long id){getPreferences(0).edit().putInt(key,i).apply();}});}
- @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(5894);gauge=new Gauge(this);root=new android.widget.FrameLayout(this);root.addView(gauge);setContentView(root);shallowLimit=getPreferences(0).getFloat("shallowLimit",1f);brightness=getPreferences(0).getFloat("brightness",1f);night=getPreferences(0).getBoolean("night",false);applyBrightness();worker=Executors.newSingleThreadScheduledExecutor();worker.scheduleWithFixedDelay(this::poll,0,200,TimeUnit.MILLISECONDS);aisThread=new Thread(this::receiveAis,"marine-ais");aisThread.start();}
- void poll(){HttpURLConnection c=null;try{
+ @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(5894);gauge=new Gauge(this);root=new android.widget.FrameLayout(this);root.addView(gauge);setContentView(root);shallowLimit=getPreferences(0).getFloat("shallowLimit",1f);brightness=getPreferences(0).getFloat("brightness",1f);night=getPreferences(0).getBoolean("night",false);applyBrightness();worker=Executors.newSingleThreadScheduledExecutor();worker.scheduleWithFixedDelay(this::poll,0,200,TimeUnit.MILLISECONDS);aisThread=new Thread(this::receiveAis,"marine-ais");aisThread.start();instrumentThread=new Thread(this::receiveInstrument,"marine-instruments");instrumentThread.start();}
+ void poll(){if(lastUdp!=0 && android.os.SystemClock.elapsedRealtime()-lastUdp<1500)return;HttpURLConnection c=null;try{
  ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);Network wifi=null;
  for(Network n:cm.getAllNetworks()){NetworkCapabilities cap=cm.getNetworkCapabilities(n);if(cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)){wifi=n;break;}}
  if(wifi==null)return;
  c=(HttpURLConnection)wifi.openConnection(new URL("http://192.168.4.1/data.json"));c.setConnectTimeout(1000);c.setReadTimeout(1000);c.setUseCaches(false);c.setInstanceFollowRedirects(false);
- try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[1024];int k;while((k=in.read(buf))!=-1){out.write(buf,0,k);if(out.size()>16384)throw new IOException("payload");}JSONObject j=new JSONObject(out.toString("UTF-8"));if("marine-instruments-1".equals(j.optString("protocol"))){long uptime=j.optLong("uptime_ms",-1);if(uptime>=0 && uptime!=lastUptime){lastUptime=uptime;snapshot=new Snapshot(j,android.os.SystemClock.elapsedRealtime());}}}
+ try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[1024];int k;while((k=in.read(buf))!=-1){out.write(buf,0,k);if(out.size()>16384)throw new IOException("payload");}JSONObject j=new JSONObject(out.toString("UTF-8"));acceptInstrument(j,false);}
  }catch(Exception ignored){}finally{if(c!=null)c.disconnect();}}
- @Override protected void onDestroy(){running=false;if(aisSocket!=null)aisSocket.close();if(aisThread!=null)aisThread.interrupt();if(worker!=null)worker.shutdownNow();super.onDestroy();}
+ @Override protected void onDestroy(){running=false;if(instrumentSocket!=null)instrumentSocket.close();if(instrumentThread!=null)instrumentThread.interrupt();if(aisSocket!=null)aisSocket.close();if(aisThread!=null)aisThread.interrupt();if(worker!=null)worker.shutdownNow();super.onDestroy();}
  class Gauge extends View {
  static final int HEADING_COLOR=0xffffdf27,SPEED_COLOR=Color.WHITE,DEPTH_COLOR=0xff6fd6ff,APPARENT_COLOR=0xff2f7fbf,TRUE_WIND_COLOR=0xff55e47d;
  final HeelLearning heelLearner=new HeelLearning(); long lastHeelSample=0,lastHeelReceived=0;
