@@ -20,10 +20,12 @@ public class MainActivity extends Activity {
  volatile String activeTransport="None";
  volatile long freshUpdates=0, duplicateUpdates=0, httpFailures=0;
  volatile long firstFresh=0;
+ final java.util.ArrayDeque<Long> recentFresh=new java.util.ArrayDeque<>();
  synchronized String connectionDiagnosticsText(){
   Snapshot current=snapshot; long now=android.os.SystemClock.elapsedRealtime();
   String age=current.received==0?"Never":String.format(Locale.US,"%.1f s",(now-current.received)/1000.0);
-  String rate=firstFresh==0||now-firstFresh<1000?"--":String.format(Locale.US,"%.1f Hz (session average)",freshUpdates*1000.0/(now-firstFresh));
+  while(!recentFresh.isEmpty()&&now-recentFresh.peekFirst()>=5000)recentFresh.removeFirst();
+  String rate=firstFresh==0||now-firstFresh<5000?"--":String.format(Locale.US,"%.1f Hz (last 5 s)",recentFresh.size()/5.0);
   return "Last fresh transport: "+activeTransport+"\nLast fresh update: "+age+"\nFresh updates: "+freshUpdates+"\nUpdate rate: "+rate+"\nDuplicate timestamps: "+duplicateUpdates+"\nHTTP failures: "+httpFailures+"\nGateway: 192.168.4.1 • UDP 10113 / HTTP 80";
  }
  void connectionDiagnostics(){
@@ -38,7 +40,7 @@ public class MainActivity extends Activity {
   long uptime=j.optLong("uptime_ms",-1), now=android.os.SystemClock.elapsedRealtime();
   if(uptime<0)return;
   if(!udp && lastUdp!=0 && now-lastUdp<1500)return;
-  if(uptime!=lastUptime){if(udp)lastUdp=now;lastUptime=uptime;activeTransport=udp?"UDP":"HTTP";if(firstFresh==0)firstFresh=now;freshUpdates++;snapshot=new Snapshot(j,now);}else{duplicateUpdates++;}
+  if(uptime!=lastUptime){if(udp)lastUdp=now;lastUptime=uptime;activeTransport=udp?"UDP":"HTTP";if(firstFresh==0)firstFresh=now;freshUpdates++;while(!recentFresh.isEmpty()&&now-recentFresh.peekFirst()>=5000)recentFresh.removeFirst();recentFresh.addLast(now);snapshot=new Snapshot(j,now);}else{duplicateUpdates++;}
  }
  void receiveInstrument(){
   while(running){try(DatagramSocket socket=new DatagramSocket(null)){
