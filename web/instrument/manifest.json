@@ -1,13 +1,13 @@
 {
-  "name": "Marine Instruments V0.32 (weather transmission compatibility and diagnostics)",
-  "version": "0.32",
+  "name": "Marine Instruments V0.33 (network weather reception and display)",
+  "version": "0.33",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "instrument-v0.32-ea05c384f056.bin",
+          "path": "instrument-v0.33-7b32dced2d89.bin",
           "offset": 0
         }
       ]

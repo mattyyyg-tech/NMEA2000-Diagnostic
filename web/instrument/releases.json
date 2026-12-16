@@ -1,6 +1,15 @@
 {
-  "latest": "0.32",
+  "latest": "0.33",
   "releases": [
+    {
+      "version": "0.33",
+      "description": "Receive and display network weather PGNs, local-first fallback, source indication and weather TX diagnostics. Retains temperature correction and heading. Experimental; verify before use as navigation source.",
+      "manifest": "manifest-v033.json",
+      "binary": "instrument-v0.33-7b32dced2d89.bin",
+      "sha256": "7b32dced2d898ee60e801bb7d94435e6c5a0f49d73b1433db70780155e7ba5f2",
+      "size": 2858880,
+      "checksum": "SHA256-v033.txt"
+    },
     {
       "version": "0.32",
       "description": "Independent weather sensor validity, legacy PGN 130310, staggered weather transmission and send counters. Retains V0.31 heading and temperature correction. Experimental; verify before use as navigation source.",
@@ -36,15 +45,6 @@
       "sha256": "89af246b88dddb53d21f03335da1c17eab01d2e85b0a5fb5aea398075a586e31",
       "size": 2849824,
       "checksum": "SHA256-v029.txt"
-    },
-    {
-      "version": "0.27",
-      "description": "Experimental I2C compass test: 100 kHz bus, bounded transaction timeout and delayed IMU startup. Hardware not tested.",
-      "manifest": "manifest-v027.json",
-      "binary": "instrument-v0.27-4671684f2f1c.bin",
-      "sha256": "4671684f2f1cfe7989ea7a6e807ec4628bec427c22f5b08a9d071e840da15eb1",
-      "size": 2859728,
-      "checksum": "SHA256-v027.txt"
     }
   ]
 }

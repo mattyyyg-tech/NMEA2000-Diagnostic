@@ -1,0 +1,16 @@
+{
+  "name": "Marine Instruments V0.33 (network weather reception and display)",
+  "version": "0.33",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "instrument-v0.33-7b32dced2d89.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}
