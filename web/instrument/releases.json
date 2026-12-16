@@ -1,6 +1,15 @@
 {
-  "latest": "0.27",
+  "latest": "0.29",
   "releases": [
+    {
+      "version": "0.29",
+      "description": "Experimental ST LSM6DSOX + LIS3MDL bring-up: attitude fusion, raw magnetic data and saved manual compass alignment preview. Local magnetic heading is not enabled for navigation or steering; physical testing required.",
+      "manifest": "manifest-v029.json",
+      "binary": "instrument-v0.29-89af246b88dd.bin",
+      "sha256": "89af246b88dddb53d21f03335da1c17eab01d2e85b0a5fb5aea398075a586e31",
+      "size": 2849824,
+      "checksum": "SHA256-v029.txt"
+    },
     {
       "version": "0.27",
       "description": "Experimental I2C compass test: 100 kHz bus, bounded transaction timeout and delayed IMU startup. Hardware not tested.",
@@ -36,15 +45,6 @@
       "sha256": "0a80c9c3bb50b272ce8e3752264dacb88554b8425fea294d4304149680008d1d",
       "size": 2856896,
       "checksum": "SHA256-v024.txt"
-    },
-    {
-      "version": "0.23",
-      "description": "Four-quadrant numerical dashboard with compact polar percentage beside speed; clean compass and single moving waypoint VMG marker.",
-      "manifest": "manifest-v023.json",
-      "binary": "instrument-v0.23-12f8d4f9c86f.bin",
-      "sha256": "12f8d4f9c86fec310f9cc36c3ba3fa18ae4deb49bc6a43ddc3417b6d5ac14043",
-      "size": 2855040,
-      "checksum": "SHA256-v023.txt"
     }
   ]
 }

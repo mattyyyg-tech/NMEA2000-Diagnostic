@@ -1,0 +1,16 @@
+{
+  "name": "Marine Instruments V0.29 (experimental ST IMU bench test)",
+  "version": "0.29",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "instrument-v0.29-89af246b88dd.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}
