@@ -288,7 +288,7 @@ void buildExtras(){
 // Network and local sensor values are separate: received data must never enter CAN TX snapshot.
 struct WeatherView{float p,t,rh,dew;bool local,network;};
 WeatherView weatherView(uint32_t now,const Nav& n){
- bool localFresh=envStamp&&uint32_t(now-envStamp)<5000&&(envOK||gatewayClient());
+ bool localFresh=envStamp&&uint32_t(now-envStamp)<5000&&(envOK||(gatewayClient()&&envSeen));
  float lp=localFresh&&isfinite(pressure)&&pressure>=300&&pressure<=1100?pressure:NAN;
  float lt=localFresh&&isfinite(temp)&&temp>=-55&&temp<=100?temp:NAN;
  float lr=localFresh&&isfinite(humidity)&&humidity>=0&&humidity<=100?humidity:NAN;
