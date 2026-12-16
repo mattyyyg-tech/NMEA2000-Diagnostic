@@ -47,7 +47,9 @@ Dial dial[2]; lv_obj_t* aisMode=nullptr;
 lv_obj_t *controls=nullptr,*wifiSwitch=nullptr,*wifiStatus=nullptr,*brightnessLabel=nullptr;
 uint8_t brightness=100; bool brightnessDirty=false; uint32_t brightnessChanged=0;
 lv_color_t* face=nullptr; static lv_color_t pointerPixels[28*58];
-int paletteMode=0,noGo=35,mountYaw=0,dampingTenths=4;bool distanceMode=false;
+// Fixed installation: board +Y bow, +X starboard, +Z up (component side up).
+constexpr int mountYaw=0;
+int paletteMode=0,noGo=35,dampingTenths=4;bool distanceMode=false;
 uint32_t uiFrameUs=0,uiMaxUs=0;StationaryWind stationaryWind;bool trueWindEstimated=false;
 // ORC reference: speed through water. GPS fallback is explicitly approximate.
 double polarTarget=NAN,polarPct=NAN,polarActual=NAN,polarWind=NAN,polarAngle=NAN;
@@ -126,7 +128,7 @@ void noGoChange(lv_event_t* e){
  if(selected>=1&&selected<=36)noGo=24+selected;
  saveDisplay();
 }
-void mountChange(lv_event_t* e){mountYaw=lv_dropdown_get_selected(lv_event_get_target(e));saveDisplay();}
+
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
@@ -137,7 +139,7 @@ void buildControls(){
  auto slider=lv_slider_create(controls);lv_obj_set_size(slider,400,12);lv_obj_set_pos(slider,40,177);lv_slider_set_range(slider,5,100);lv_slider_set_value(slider,brightness,LV_ANIM_OFF);lv_obj_add_event_cb(slider,brightnessChangedEvent,LV_EVENT_VALUE_CHANGED,nullptr);
  snprintf(b,sizeof b,"DAMPING %.1f s",dampingTenths*.1f);dampText=text(controls,b,&inter_16,240,216);auto d=lv_slider_create(controls);lv_obj_set_size(d,400,12);lv_obj_set_pos(d,40,239);lv_slider_set_range(d,0,20);lv_slider_set_value(d,dampingTenths,LV_ANIM_OFF);lv_obj_add_event_cb(d,dampingChange,LV_EVENT_RELEASED,nullptr);
  noGoText=text(controls,"NO-GO ZONE",&inter_16,92,288);auto n=lv_dropdown_create(controls);lv_dropdown_set_options(n,"AUTO POLAR / VMG\nMANUAL 25°\nMANUAL 26°\nMANUAL 27°\nMANUAL 28°\nMANUAL 29°\nMANUAL 30°\nMANUAL 31°\nMANUAL 32°\nMANUAL 33°\nMANUAL 34°\nMANUAL 35°\nMANUAL 36°\nMANUAL 37°\nMANUAL 38°\nMANUAL 39°\nMANUAL 40°\nMANUAL 41°\nMANUAL 42°\nMANUAL 43°\nMANUAL 44°\nMANUAL 45°\nMANUAL 46°\nMANUAL 47°\nMANUAL 48°\nMANUAL 49°\nMANUAL 50°\nMANUAL 51°\nMANUAL 52°\nMANUAL 53°\nMANUAL 54°\nMANUAL 55°\nMANUAL 56°\nMANUAL 57°\nMANUAL 58°\nMANUAL 59°\nMANUAL 60°");lv_obj_set_size(n,230,42);lv_obj_set_pos(n,224,267);lv_dropdown_set_selected(n,polarAutoNoGo?0:unsigned(noGo-24));lv_obj_add_event_cb(n,noGoChange,LV_EVENT_VALUE_CHANGED,nullptr);
- text(controls,"IMU FORWARD",&inter_16,88,347);auto yaw=lv_dropdown_create(controls);lv_dropdown_set_options(yaw,"+Y BOW / +Z UP\n+X BOW / +Z UP\n-Y BOW / +Z UP\n-X BOW / +Z UP\n+Z BOW / +Y UP\n-Z BOW / +Y UP\n+Z BOW / -Y UP\n-Z BOW / -Y UP");lv_dropdown_set_selected(yaw,mountYaw);lv_obj_set_size(yaw,230,42);lv_obj_set_pos(yaw,224,327);lv_obj_add_event_cb(yaw,mountChange,LV_EVENT_VALUE_CHANGED,nullptr);
+ text(controls,"IMU MOUNT",&inter_16,88,347);auto yaw=lv_dropdown_create(controls);lv_dropdown_set_options(yaw,"+Y BOW / +X STBD");lv_dropdown_set_selected(yaw,mountYaw);lv_obj_set_size(yaw,230,42);lv_obj_set_pos(yaw,224,327);
  auto wifi=lv_btn_create(controls);lv_obj_set_size(wifi,148,65);lv_obj_set_pos(wifi,8,393);lv_obj_add_event_cb(wifi,gatewaySettings,LV_EVENT_CLICKED,nullptr);auto wl=lv_label_create(wifi);lv_label_set_text(wl,"WI-FI");lv_obj_set_style_text_font(wl,&inter_24,0);lv_obj_center(wl);
  auto align=lv_btn_create(controls);lv_obj_set_size(align,148,65);lv_obj_set_pos(align,166,393);lv_obj_add_event_cb(align,openAlign,LV_EVENT_CLICKED,nullptr);auto al=lv_label_create(align);lv_label_set_text(al,"COMPASS\nALIGN");lv_obj_set_style_text_font(al,&inter_16,0);lv_obj_set_style_text_align(al,LV_TEXT_ALIGN_CENTER,0);lv_obj_center(al);
  auto back=lv_btn_create(controls);lv_obj_set_size(back,148,65);lv_obj_set_pos(back,324,393);lv_obj_add_event_cb(back,closeControls,LV_EVENT_CLICKED,nullptr);auto l=lv_label_create(back);lv_label_set_text(l,"RETURN");lv_obj_set_style_text_font(l,&inter_24,0);lv_obj_center(l);
@@ -637,7 +639,7 @@ void renderFourMetrics(float sog,float aws,float heading,bool magnetic,float raw
 void instrument_begin(){
  styled=psArray<Styled>(1200);history=psArray<DepthPoint>(HIST);polar=psArray<PolarData>(1);compactPolar=psArray<CompactPolar>(1);polarLoadScratch=psArray<PolarData>(1);
  WiFi.persistent(false);WiFi.softAPdisconnect(true);WiFi.disconnect(true);WiFi.mode(WIFI_OFF);
- {Preferences p;if(p.begin("winddisplay",true)){brightness=p.getUChar("brightness",100);p.end();}if(brightness<5||brightness>100)brightness=100;}Set_Backlight(brightness);buzzer_mode=1;{Preferences p;if(p.begin("v013display",true)){paletteMode=p.getUChar("palette",0);distanceMode=p.getBool("distance",false);dampingTenths=p.getUChar("damping",4);noGo=p.getUChar("nogo",35);polarAutoNoGo=p.getBool("autoVMG",true);mountYaw=p.getUChar("mount",0);p.end();}if(paletteMode>2)paletteMode=0;if(noGo<25||noGo>60)noGo=35;if(dampingTenths>20)dampingTenths=4;if(mountYaw>7)mountYaw=0;}
+ {Preferences p;if(p.begin("winddisplay",true)){brightness=p.getUChar("brightness",100);p.end();}if(brightness<5||brightness>100)brightness=100;}Set_Backlight(brightness);buzzer_mode=1;{Preferences p;if(p.begin("v013display",true)){paletteMode=p.getUChar("palette",0);distanceMode=p.getBool("distance",false);dampingTenths=p.getUChar("damping",4);noGo=p.getUChar("nogo",35);polarAutoNoGo=p.getBool("autoVMG",true);/* Fixed mounting; ignore legacy saved mount selection. */p.end();}if(paletteMode>2)paletteMode=0;if(noGo<25||noGo>60)noGo=35;if(dampingTenths>20)dampingTenths=4;}
  for(int i=0;i<PAGE_COUNT;i++){pages[i]=lv_obj_create(NULL);lv_obj_clear_flag(pages[i],LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);lv_obj_add_flag(pages[i],LV_OBJ_FLAG_CLICKABLE);lv_obj_set_style_bg_color(pages[i],lv_color_black(),0);lv_obj_set_style_bg_opa(pages[i],LV_OPA_COVER,0);lv_obj_set_style_pad_all(pages[i],0,0);lv_obj_add_event_cb(pages[i],gesture,LV_EVENT_GESTURE,nullptr);}
  ui_Screen1=pages[0];ui_Screen2=pages[1];ui_Screen3=pages[2];ui_Screen4=pages[3];
  screen_configs[2].display_type=DISPLAY_TYPE_ANCHOR;screen_configs[3].display_type=DISPLAY_TYPE_AIS;
