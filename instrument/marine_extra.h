@@ -120,6 +120,79 @@ void pollSensors(){
  }
  uint32_t now=millis();if(envOK&&now-lastEnv>=1000){lastEnv=now;temp=env.readTemperature();humidity=env.readHumidity();pressure=env.readPressure()/100;envSeen=isfinite(temp)&&isfinite(humidity)&&isfinite(pressure)&&temp>=-40&&temp<=85&&humidity>=0&&humidity<=100&&pressure>=300&&pressure<=1100;if(envSeen)envStamp=now;}
 }
+
+// Single-point compass alignment: display-only until axis mapping and full swing verified.
+lv_obj_t *alignPanel=nullptr,*alignRefLabel=nullptr,*alignLiveLabel=nullptr,*alignOffsetLabel=nullptr,*alignStatus=nullptr;
+int alignRef=0;float alignOffset=NAN;
+float experimentalMag(uint32_t now){
+ using namespace STBringup;
+ if(!imuOK||!gravityValid||!imuSeen||now-imuStamp>=350||!magStamp||now-magStamp>=350)return NAN;
+ // Provisional board-axis mapping. Verify yaw sign and tilt on physical hardware.
+ Axis3 m=magRaw;float field=length(m);
+ if(!isfinite(field)||field<15||field>100)return NAN;
+ Axis3 north=add(m,scale(gravity,-dot(m,gravity)));
+ if(length(north)<5)return NAN;
+ Axis3 east=crossAxis(north,gravity),f=forwardAxis();
+ float x=dot(f,east),y=dot(f,north);
+ if(hypotf(x,y)<5)return NAN;
+ return wrap(atan2f(x,y)/RAD);
+}
+void refreshAlign(){
+ if(!alignPanel||lv_obj_has_flag(alignPanel,LV_OBJ_FLAG_HIDDEN))return;
+ float raw=experimentalMag(millis());
+ char b[64];snprintf(b,sizeof b,"%03d° M",alignRef);lv_label_set_text(alignRefLabel,b);center(alignRefLabel,92);
+ if(isfinite(raw))snprintf(b,sizeof b,"RAW %03d° / MATCH %03d°",int(lroundf(raw))%360,int(lroundf(wrap(raw+(isfinite(alignOffset)?alignOffset:0))))%360);
+ else strcpy(b,"IMU HEADING UNAVAILABLE");
+ lv_label_set_text(alignLiveLabel,b);center(alignLiveLabel,240);
+ if(isfinite(alignOffset))snprintf(b,sizeof b,"SAVED OFFSET %+.1f°",alignOffset);else strcpy(b,"NO ALIGNMENT SAVED");
+ lv_label_set_text(alignOffsetLabel,b);center(alignOffsetLabel,270);
+}
+void alignAdjust(lv_event_t* e){alignRef=(alignRef+360+int(intptr_t(lv_event_get_user_data(e))))%360;refreshAlign();}
+void closeAlign(lv_event_t*){if(alignPanel)lv_obj_add_flag(alignPanel,LV_OBJ_FLAG_HIDDEN);}
+void saveAlign(lv_event_t*){
+ uint32_t now=millis();float raw=experimentalMag(now);
+ if(!isfinite(raw)||!gyroSeen||now-gyroStamp>=350||!isfinite(rot)||fabsf(rot)>3){lv_label_set_text(alignStatus,"HOLD BOAT STEADY / CHECK SENSOR");center(alignStatus,342);return;}
+ float offset=remainderf(alignRef-raw,360);
+ int q=int(lroundf(offset*10))+1800;
+ uint32_t packed=0x29000000u|(uint32_t(mountYaw)<<16)|uint32_t(q);
+ Preferences p;bool ok=false;
+ if(p.begin("stcompass",false)){ok=p.putUInt("align",packed)==sizeof(uint32_t);p.end();}
+ if(ok)alignOffset=(q-1800)*0.1f;
+ lv_label_set_text(alignStatus,ok?"SAVED - PREVIEW ONLY":"SAVE FAILED");center(alignStatus,342);refreshAlign();
+}
+void resetAlign(lv_event_t*){
+ Preferences p;bool ok=false;if(p.begin("stcompass",false)){ok=p.putUInt("align",0)==sizeof(uint32_t);p.end();}
+ if(ok)alignOffset=NAN;
+ lv_label_set_text(alignStatus,ok?"ALIGNMENT CLEARED":"RESET FAILED");center(alignStatus,342);refreshAlign();
+}
+void openAlign(lv_event_t*){
+ if(!alignPanel){
+  alignPanel=lv_obj_create(lv_layer_top());lv_obj_set_size(alignPanel,480,480);lv_obj_set_pos(alignPanel,0,0);
+  lv_obj_clear_flag(alignPanel,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_set_style_bg_color(alignPanel,lv_color_hex(AndroidPalette::settings),0);lv_obj_set_style_bg_opa(alignPanel,LV_OPA_COVER,0);lv_obj_set_style_pad_all(alignPanel,0,0);lv_obj_set_style_border_width(alignPanel,0,0);lv_obj_set_style_radius(alignPanel,0,0);
+  text(alignPanel,"COMPASS ALIGNMENT",&inter_24,240,26);
+  text(alignPanel,"ENTER BOAT'S MAGNETIC COMPASS",&inter_16,240,55);
+  alignRefLabel=text(alignPanel,"000° M",&inter_48,240,92);
+  depthButton(alignPanel,"-10°",12,130,110,66,alignAdjust,(void*)intptr_t(-10));
+  depthButton(alignPanel,"-1°",128,130,110,66,alignAdjust,(void*)intptr_t(-1));
+  depthButton(alignPanel,"+1°",244,130,110,66,alignAdjust,(void*)intptr_t(1));
+  depthButton(alignPanel,"+10°",360,130,108,66,alignAdjust,(void*)intptr_t(10));
+  alignLiveLabel=text(alignPanel,"--",&inter_24,240,240);
+  alignOffsetLabel=text(alignPanel,"--",&inter_16,240,270);
+  text(alignPanel,"ONE-POINT ALIGNMENT / NOT A FULL SWING",&inter_16,240,305,0xffbb45);
+  alignStatus=text(alignPanel,"",&inter_16,240,342);
+  depthButton(alignPanel,"SAVE",12,365,150,90,saveAlign);
+  depthButton(alignPanel,"RESET",168,365,144,90,resetAlign);
+  depthButton(alignPanel,"BACK",318,365,150,90,closeAlign);
+ }
+ alignOffset=NAN;Preferences p;
+ if(p.begin("stcompass",true)){uint32_t v=p.getUInt("align",0);p.end();if((v&0xff000000u)==0x29000000u&&((v>>16)&255)==unsigned(mountYaw)&&(v&0xffffu)<=3600)alignOffset=(int(v&0xffffu)-1800)*0.1f;}
+ float raw=experimentalMag(millis());
+ if(isfinite(raw))alignRef=int(lroundf(wrap(raw+(isfinite(alignOffset)?alignOffset:0))))%360;
+ lv_label_set_text(alignStatus,"KEEP BOAT STEADY WHEN SAVING");center(alignStatus,342);
+ lv_obj_clear_flag(alignPanel,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(alignPanel);refreshAlign();
+}
+
 void hide(lv_obj_t* o,bool h){if(h)lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN);else lv_obj_clear_flag(o,LV_OBJ_FLAG_HIDDEN);}
 lv_obj_t* shape(lv_obj_t* p,int w,int h,uint32_t c,bool round=true){
  auto o=lv_obj_create(p);lv_obj_remove_style_all(o);lv_obj_set_size(o,w,h);lv_obj_set_style_bg_opa(o,LV_OPA_COVER,0);themed(o,c,true);lv_obj_set_style_radius(o,round?LV_RADIUS_CIRCLE:2,0);lv_obj_clear_flag(o,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE);lv_obj_add_flag(o,LV_OBJ_FLAG_GESTURE_BUBBLE);return o;
