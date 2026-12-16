@@ -103,6 +103,7 @@ void show(int i,float speed,float angle,const char* reason){
  if(isfinite(angle)){float a=remainderf(angle,360);snprintf(b,sizeof b,"%.0f° %s",fabsf(a),a<0?"PORT":a>0?"STBD":"");drawWindArrow(i,a);lv_obj_clear_flag(windArrows[i],LV_OBJ_FLAG_HIDDEN);}else{strcpy(b,"--");lv_obj_add_flag(windArrows[i],LV_OBJ_FLAG_HIDDEN);}lv_label_set_text(windAngles[i],b);center(windAngles[i],335);
 }
 void gatewaySettings(lv_event_t*);
+void openAlign(lv_event_t*);
 void gatewayBoot();
 void gatewayPoll();
 void gatewayPublish(uint32_t now,const Nav& n,float mag,float aws,float awa,float tws,float twa,float sog);
@@ -137,8 +138,9 @@ void buildControls(){
  snprintf(b,sizeof b,"DAMPING %.1f s",dampingTenths*.1f);dampText=text(controls,b,&inter_16,240,216);auto d=lv_slider_create(controls);lv_obj_set_size(d,400,12);lv_obj_set_pos(d,40,239);lv_slider_set_range(d,0,20);lv_slider_set_value(d,dampingTenths,LV_ANIM_OFF);lv_obj_add_event_cb(d,dampingChange,LV_EVENT_RELEASED,nullptr);
  noGoText=text(controls,"NO-GO ZONE",&inter_16,92,288);auto n=lv_dropdown_create(controls);lv_dropdown_set_options(n,"AUTO POLAR / VMG\nMANUAL 25°\nMANUAL 26°\nMANUAL 27°\nMANUAL 28°\nMANUAL 29°\nMANUAL 30°\nMANUAL 31°\nMANUAL 32°\nMANUAL 33°\nMANUAL 34°\nMANUAL 35°\nMANUAL 36°\nMANUAL 37°\nMANUAL 38°\nMANUAL 39°\nMANUAL 40°\nMANUAL 41°\nMANUAL 42°\nMANUAL 43°\nMANUAL 44°\nMANUAL 45°\nMANUAL 46°\nMANUAL 47°\nMANUAL 48°\nMANUAL 49°\nMANUAL 50°\nMANUAL 51°\nMANUAL 52°\nMANUAL 53°\nMANUAL 54°\nMANUAL 55°\nMANUAL 56°\nMANUAL 57°\nMANUAL 58°\nMANUAL 59°\nMANUAL 60°");lv_obj_set_size(n,230,42);lv_obj_set_pos(n,224,267);lv_dropdown_set_selected(n,polarAutoNoGo?0:unsigned(noGo-24));lv_obj_add_event_cb(n,noGoChange,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"IMU FORWARD",&inter_16,88,347);auto yaw=lv_dropdown_create(controls);lv_dropdown_set_options(yaw,"+Y BOW / +Z UP\n+X BOW / +Z UP\n-Y BOW / +Z UP\n-X BOW / +Z UP\n+Z BOW / +Y UP\n-Z BOW / +Y UP\n+Z BOW / -Y UP\n-Z BOW / -Y UP");lv_dropdown_set_selected(yaw,mountYaw);lv_obj_set_size(yaw,230,42);lv_obj_set_pos(yaw,224,327);lv_obj_add_event_cb(yaw,mountChange,LV_EVENT_VALUE_CHANGED,nullptr);
- auto wifi=lv_btn_create(controls);lv_obj_set_size(wifi,214,65);lv_obj_set_pos(wifi,14,393);lv_obj_add_event_cb(wifi,gatewaySettings,LV_EVENT_CLICKED,nullptr);auto wl=lv_label_create(wifi);lv_label_set_text(wl,"WI-FI SETUP");lv_obj_set_style_text_font(wl,&inter_24,0);lv_obj_center(wl);
- auto back=lv_btn_create(controls);lv_obj_set_size(back,214,65);lv_obj_set_pos(back,252,393);lv_obj_add_event_cb(back,closeControls,LV_EVENT_CLICKED,nullptr);auto l=lv_label_create(back);lv_label_set_text(l,"RETURN");lv_obj_set_style_text_font(l,&inter_24,0);lv_obj_center(l);
+ auto wifi=lv_btn_create(controls);lv_obj_set_size(wifi,148,65);lv_obj_set_pos(wifi,8,393);lv_obj_add_event_cb(wifi,gatewaySettings,LV_EVENT_CLICKED,nullptr);auto wl=lv_label_create(wifi);lv_label_set_text(wl,"WI-FI");lv_obj_set_style_text_font(wl,&inter_24,0);lv_obj_center(wl);
+ auto align=lv_btn_create(controls);lv_obj_set_size(align,148,65);lv_obj_set_pos(align,166,393);lv_obj_add_event_cb(align,openAlign,LV_EVENT_CLICKED,nullptr);auto al=lv_label_create(align);lv_label_set_text(al,"COMPASS\nALIGN");lv_obj_set_style_text_font(al,&inter_16,0);lv_obj_set_style_text_align(al,LV_TEXT_ALIGN_CENTER,0);lv_obj_center(al);
+ auto back=lv_btn_create(controls);lv_obj_set_size(back,148,65);lv_obj_set_pos(back,324,393);lv_obj_add_event_cb(back,closeControls,LV_EVENT_CLICKED,nullptr);auto l=lv_label_create(back);lv_label_set_text(l,"RETURN");lv_obj_set_style_text_font(l,&inter_24,0);lv_obj_center(l);
  lv_obj_add_flag(controls,LV_OBJ_FLAG_HIDDEN);
 }
 // Depth history is stored in raw transducer metres, so changing calibration
@@ -652,7 +654,7 @@ void instrument_begin(){
 void instrument_poll(){
  gatewayPoll();if(!gatewayClient())pollSensors();ais_display_poll();
  static uint32_t last=0,lastAnchor=0;
- uint32_t now=millis();if(brightnessDirty&&now-brightnessChanged>=1200){Preferences p;if(p.begin("winddisplay",false)){p.putUChar("brightness",brightness);p.end();}brightnessDirty=false;}if(now-last<150)return;last=now;
+ uint32_t now=millis();if(brightnessDirty&&now-brightnessChanged>=1200){Preferences p;if(p.begin("winddisplay",false)){p.putUChar("brightness",brightness);p.end();}brightnessDirty=false;}if(now-last<150)return;last=now;refreshAlign();
  Nav n;bool motor;portENTER_CRITICAL(&mux);n=live;motor=engineRunSeen&&uint32_t(now-lastEngineRun)<10000;portEXIT_CRITICAL(&mux);
  now=millis(); // sample timestamp cannot be newer than snapshot clock
  float h=trueHeading(n,now),c=trueCog(n,now),s=fresh(n.gps,now)?n.gps.b:NAN;
