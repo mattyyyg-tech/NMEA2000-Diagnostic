@@ -10,6 +10,7 @@
 #include "ui_Settings.h"
 #include "screen_config_c_api.h"
 #include "nmea2000_config.h"
+#include "SensorTx.h"
 #include "anchor_display.h"
 #include "ais_display.h"
 #include "MarineAisInfo.h"
@@ -106,6 +107,7 @@ void show(int i,float speed,float angle,const char* reason){
 }
 void gatewaySettings(lv_event_t*);
 void openAlign(lv_event_t*);
+void openSensorSettings(lv_event_t*);
 void gatewayBoot();
 void gatewayPoll();
 void gatewayPublish(uint32_t now,const Nav& n,float mag,float aws,float awa,float tws,float twa,float sog);
@@ -132,14 +134,14 @@ void noGoChange(lv_event_t* e){
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY SETTINGS · V0.29 TEST",&inter_24,240,24);
+ text(controls,"DISPLAY SETTINGS · V0.31",&inter_24,240,24);
  text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
  char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);
  auto slider=lv_slider_create(controls);lv_obj_set_size(slider,400,12);lv_obj_set_pos(slider,40,177);lv_slider_set_range(slider,5,100);lv_slider_set_value(slider,brightness,LV_ANIM_OFF);lv_obj_add_event_cb(slider,brightnessChangedEvent,LV_EVENT_VALUE_CHANGED,nullptr);
  snprintf(b,sizeof b,"DAMPING %.1f s",dampingTenths*.1f);dampText=text(controls,b,&inter_16,240,216);auto d=lv_slider_create(controls);lv_obj_set_size(d,400,12);lv_obj_set_pos(d,40,239);lv_slider_set_range(d,0,20);lv_slider_set_value(d,dampingTenths,LV_ANIM_OFF);lv_obj_add_event_cb(d,dampingChange,LV_EVENT_RELEASED,nullptr);
  noGoText=text(controls,"NO-GO ZONE",&inter_16,92,288);auto n=lv_dropdown_create(controls);lv_dropdown_set_options(n,"AUTO POLAR / VMG\nMANUAL 25°\nMANUAL 26°\nMANUAL 27°\nMANUAL 28°\nMANUAL 29°\nMANUAL 30°\nMANUAL 31°\nMANUAL 32°\nMANUAL 33°\nMANUAL 34°\nMANUAL 35°\nMANUAL 36°\nMANUAL 37°\nMANUAL 38°\nMANUAL 39°\nMANUAL 40°\nMANUAL 41°\nMANUAL 42°\nMANUAL 43°\nMANUAL 44°\nMANUAL 45°\nMANUAL 46°\nMANUAL 47°\nMANUAL 48°\nMANUAL 49°\nMANUAL 50°\nMANUAL 51°\nMANUAL 52°\nMANUAL 53°\nMANUAL 54°\nMANUAL 55°\nMANUAL 56°\nMANUAL 57°\nMANUAL 58°\nMANUAL 59°\nMANUAL 60°");lv_obj_set_size(n,230,42);lv_obj_set_pos(n,224,267);lv_dropdown_set_selected(n,polarAutoNoGo?0:unsigned(noGo-24));lv_obj_add_event_cb(n,noGoChange,LV_EVENT_VALUE_CHANGED,nullptr);
- text(controls,"IMU MOUNT",&inter_16,88,347);auto yaw=lv_dropdown_create(controls);lv_dropdown_set_options(yaw,"+Y BOW / +X STBD");lv_dropdown_set_selected(yaw,mountYaw);lv_obj_set_size(yaw,230,42);lv_obj_set_pos(yaw,224,327);
+ text(controls,"+Y BOW / +X STBD",&inter_16,103,347);auto sb=lv_btn_create(controls);lv_obj_set_size(sb,230,42);lv_obj_set_pos(sb,224,327);lv_obj_add_event_cb(sb,openSensorSettings,LV_EVENT_CLICKED,nullptr);auto sl=lv_label_create(sb);lv_label_set_text(sl,"SENSORS / N2K");lv_obj_center(sl);
  auto wifi=lv_btn_create(controls);lv_obj_set_size(wifi,148,65);lv_obj_set_pos(wifi,8,393);lv_obj_add_event_cb(wifi,gatewaySettings,LV_EVENT_CLICKED,nullptr);auto wl=lv_label_create(wifi);lv_label_set_text(wl,"WI-FI");lv_obj_set_style_text_font(wl,&inter_24,0);lv_obj_center(wl);
  auto align=lv_btn_create(controls);lv_obj_set_size(align,148,65);lv_obj_set_pos(align,166,393);lv_obj_add_event_cb(align,openAlign,LV_EVENT_CLICKED,nullptr);auto al=lv_label_create(align);lv_label_set_text(al,"COMPASS\nALIGN");lv_obj_set_style_text_font(al,&inter_16,0);lv_obj_set_style_text_align(al,LV_TEXT_ALIGN_CENTER,0);lv_obj_center(al);
  auto back=lv_btn_create(controls);lv_obj_set_size(back,148,65);lv_obj_set_pos(back,324,393);lv_obj_add_event_cb(back,closeControls,LV_EVENT_CLICKED,nullptr);auto l=lv_label_create(back);lv_label_set_text(l,"RETURN");lv_obj_set_style_text_font(l,&inter_24,0);lv_obj_center(l);
@@ -574,6 +576,7 @@ float trueCog(const Nav& n,uint32_t now){
  return NAN;
 }
 }
+bool marine_sensor_snapshot(SensorTx::Sample& out){portENTER_CRITICAL(&sensorMux);out=sensorSnapshot;portEXIT_CRITICAL(&sensorMux);return out.enabled;}
 bool marine_wifi_client(){return gatewayClient();}
 void marine_wifi_forward(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const uint8_t* b,int len){gatewayQueue(p,src,dst,pri,b,len);}
 // The Bailey library supplies fully reassembled PGNs to this receive hook.
@@ -651,10 +654,10 @@ void instrument_begin(){
  marine_ais_allocate();buildSpeedDepth();loadPolar();buildPolar();buildExtras();buildV013();buildFourMetrics();
  for(auto p:pages)bubble(p);
  buildControls();buildDepthPanel();buildWardrobe();aisBuildList();
- loadCompassAlignment();lv_scr_load(pages[6]);gatewayBoot();enable_nmea2000();if(!gatewayClient())initSensors();
+ loadCompassAlignment();loadSensorSettings();lv_scr_load(pages[6]);gatewayBoot();enable_nmea2000();if(!gatewayClient())initSensors();
 }
 void instrument_poll(){
- gatewayPoll();if(!gatewayClient())pollSensors();ais_display_poll();
+ gatewayPoll();if(!gatewayClient()){pollSensors();updateSensorSnapshot();}ais_display_poll();
  static uint32_t last=0,lastAnchor=0;
  uint32_t now=millis();if(brightnessDirty&&now-brightnessChanged>=1200){Preferences p;if(p.begin("winddisplay",false)){p.putUChar("brightness",brightness);p.end();}brightnessDirty=false;}if(now-last<150)return;last=now;refreshAlign();
  Nav n;bool motor;portENTER_CRITICAL(&mux);n=live;motor=engineRunSeen&&uint32_t(now-lastEngineRun)<10000;portEXIT_CRITICAL(&mux);

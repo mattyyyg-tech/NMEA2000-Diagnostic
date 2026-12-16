@@ -108,3 +108,44 @@ p=root/"include"/"lv_conf.h"
 s=p.read_text()
 s=replace(s,"#define LV_FONT_MONTSERRAT_48 0","#define LV_FONT_MONTSERRAT_48 0\n#define LV_FONT_MONTSERRAT_28 1\n#define LV_FONT_MONTSERRAT_32 1\n#define LV_FONT_MONTSERRAT_36 1")
 p.write_text(s)
+
+# V0.31: transmit only locally measured sensors, from the same task that parses CAN.
+shutil.copy2(Path(__file__).with_name('SensorTx.h'),src/'SensorTx.h')
+p=src/'nmea2000_config.cpp'
+s=p.read_text(encoding='utf-8')
+s=replace(s,'#include <N2kMessages.h>','#include <N2kMessages.h>\n#include "SensorTx.h"')
+s=replace(s,'static void n2k_task(void* param) {',r'''extern bool marine_sensor_snapshot(SensorTx::Sample& out);
+static const unsigned long sensorPGNs[]={127250L,127251L,127257L,130311L,130312L,130313L,130314L,130316L,0};
+static void sensor_tx_poll(){
+    if(!NMEA2000.IsReadyToSend())return;
+    SensorTx::Sample s={};if(!marine_sensor_snapshot(s))return;
+    uint32_t now=millis();static uint32_t lastFast=0,lastAtt=0,lastWeather=0;static uint8_t sid=0;
+    constexpr double rad=3.14159265358979323846/180.0;
+    tN2kMsg m;
+    if(now-lastFast>=100){lastFast=now;sid=(sid+1)%253;
+        if(SensorTx::headingOK(s,now)){SetN2kMagneticHeading(m,sid,s.heading*rad);NMEA2000.SendMsg(m);}
+        if(SensorTx::rotationOK(s,now)){SetN2kRateOfTurn(m,sid,s.rot*rad);NMEA2000.SendMsg(m);}
+    }
+    if(now-lastAtt>=1000){lastAtt=now;if(SensorTx::attitudeOK(s,now)){SetN2kAttitude(m,sid,N2kDoubleNA,s.pitch*rad,s.heel*rad);NMEA2000.SendMsg(m);}}
+    if(now-lastWeather>=2000){lastWeather=now;if(SensorTx::weatherOK(s,now)){
+        auto ts=s.outside?N2kts_OutsideTemperature:N2kts_InsideTemperature;
+        auto hs=s.outside?N2khs_OutsideHumidity:N2khs_InsideHumidity;
+        SetN2kPGN130311(m,sid,ts,s.temp+273.15,hs,s.rh,s.pressure*100.0);NMEA2000.SendMsg(m);
+        SetN2kTemperature(m,sid,0,ts,s.temp+273.15);NMEA2000.SendMsg(m);
+        SetN2kHumidity(m,sid,0,hs,s.rh);NMEA2000.SendMsg(m);
+        SetN2kPressure(m,sid,0,N2kps_Atmospheric,s.pressure*100.0);NMEA2000.SendMsg(m);
+        SetN2kTemperatureExt(m,sid,0,ts,s.temp+273.15);NMEA2000.SendMsg(m);
+        float dp=SensorTx::dewPoint(s.temp,s.rh);
+        if(std::isfinite(dp)){SetN2kTemperature(m,sid,1,N2kts_DewPointTemperature,dp+273.15);NMEA2000.SendMsg(m);SetN2kTemperatureExt(m,sid,1,N2kts_DewPointTemperature,dp+273.15);NMEA2000.SendMsg(m);}
+    }}
+}
+static void n2k_task(void* param) {''')
+s=replace(s,'        NMEA2000.ParseMessages();','        NMEA2000.ParseMessages();\n        sensor_tx_poll();')
+s=replace(s,'NMEA2000.SetN2kCANMsgBufSize(8)','NMEA2000.SetN2kCANMsgBufSize(24)')
+s=replace(s,'    // Set product information (shows up when other devices query us)','    // Set product information (shows up when other devices query us)\n    const uint64_t chip=ESP.getEfuseMac();\n    char serial[20];snprintf(serial,sizeof serial,"%012llX",(unsigned long long)chip);')
+s=replace(s,'"00000001",','serial,')
+s=replace(s,'"Marine Display",','"MadiGtech Marine Instruments",')
+s=replace(s,'        "1.0.0",                 // Software version','        "0.31",                  // Software version')
+s=replace(s,'        1,                       // Unique number','        (uint32_t)((chip^(chip>>21)^(chip>>42))&0x1fffff), // hardware-derived unique number')
+s=replace(s,'    NMEA2000.SetMode(tNMEA2000::N2km_ListenOnly, 25);','    NMEA2000.SetMode(tNMEA2000::N2km_ListenAndNode, 25);\n    NMEA2000.ExtendTransmitMessages(sensorPGNs);')
+p.write_text(s,encoding='utf-8')

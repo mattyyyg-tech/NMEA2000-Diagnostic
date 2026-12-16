@@ -1,6 +1,10 @@
-// Experimental sensor integration: no heading or autopilot PGNs transmitted.
+// V0.31: optional local sensor PGNs; never transmit autopilot commands.
 // ST 9-DoF prototype; +Y forward, +X starboard, +Z up subject to bench verification.
 Adafruit_BME280 env;
+int temperatureOffsetTenths=0;float rawTemperature=NAN;
+bool sensorTxEnabled=false,weatherOutside=false;
+portMUX_TYPE sensorMux=portMUX_INITIALIZER_UNLOCKED;
+SensorTx::Sample sensorSnapshot={};
 bool imuOK=false,envOK=false;float imuHeading=NAN,heel=NAN,pitch=NAN,rot=NAN,pressure=NAN,temp=NAN,humidity=NAN;
 uint32_t imuStamp=0,gyroStamp=0,envStamp=0,lastEnv=0;uint8_t imuQuality=0;
 bool imuSeen=false,gyroSeen=false,envSeen=false;
@@ -118,7 +122,7 @@ void pollSensors(){
   lastImuPoll=millis();
   STBringup::poll(lastImuPoll);
  }
- uint32_t now=millis();if(envOK&&now-lastEnv>=1000){lastEnv=now;temp=env.readTemperature();humidity=env.readHumidity();pressure=env.readPressure()/100;envSeen=isfinite(temp)&&isfinite(humidity)&&isfinite(pressure)&&temp>=-40&&temp<=85&&humidity>=0&&humidity<=100&&pressure>=300&&pressure<=1100;if(envSeen)envStamp=now;}
+ uint32_t now=millis();if(envOK&&now-lastEnv>=1000){lastEnv=now;rawTemperature=env.readTemperature();temp=SensorTx::temperature(rawTemperature,temperatureOffsetTenths);humidity=env.readHumidity();pressure=env.readPressure()/100;envSeen=isfinite(temp)&&isfinite(humidity)&&isfinite(pressure)&&temp>=-40&&temp<=85&&humidity>=0&&humidity<=100&&pressure>=300&&pressure<=1100;if(envSeen)envStamp=now;}
 }
 
 // Experimental magnetic heading for main display only; not a calibrated navigation source.
@@ -137,6 +141,48 @@ float experimentalMag(uint32_t now){
  return STHeading::heading(magRaw,gravity,forwardAxis());
 }
 float displayIMUHeading(uint32_t now){return STHeading::aligned(experimentalMag(now),activeAlignment());}
+void loadSensorSettings(){
+ Preferences p;if(p.begin("sensortx31",true)){uint32_t v=p.getUInt("config",0);p.end();if((v&0xffff0000u)==0x31000000u&&(v&511u)<=300u){temperatureOffsetTenths=int(v&511u)-150;sensorTxEnabled=v&512u;weatherOutside=v&1024u;}}
+}
+void updateSensorSnapshot(){
+ uint32_t now=millis();SensorTx::Sample s={};s.enabled=sensorTxEnabled;s.outside=weatherOutside;
+ s.heading=displayIMUHeading(now);s.headingAt=isfinite(s.heading)?STBringup::magStamp:0;s.attAt=imuSeen?imuStamp:0;s.rotAt=gyroSeen?gyroStamp:0;s.envAt=envSeen?envStamp:0;
+ s.pitch=pitch;s.heel=heel;s.rot=rot;s.temp=temp;s.rh=humidity;s.pressure=pressure;
+ if(swing.phase!=CompassSwing::Idle){s.headingAt=s.attAt=s.rotAt=0;}
+ portENTER_CRITICAL(&sensorMux);sensorSnapshot=s;portEXIT_CRITICAL(&sensorMux);
+}
+lv_obj_t *sensorPanel=nullptr,*sensorValue=nullptr,*sensorPreview=nullptr,*sensorSwitch=nullptr,*sensorSource=nullptr,*sensorStatus=nullptr;
+int draftTemp=0;
+void refreshSensorSettings(){
+ char b[64];snprintf(b,sizeof b,"OFFSET %+.1f C",draftTemp/10.0);lv_label_set_text(sensorValue,b);center(sensorValue,94);
+ if(isfinite(rawTemperature)&&envSeen&&millis()-envStamp<5000)snprintf(b,sizeof b,"RAW %.1f / CORRECTED %.1f C",rawTemperature,SensorTx::temperature(rawTemperature,draftTemp));else strcpy(b,"NO FRESH LOCAL TEMPERATURE");
+ lv_label_set_text(sensorPreview,b);center(sensorPreview,126);
+}
+void adjustSensorTemp(lv_event_t* e){draftTemp=SensorTx::clampOffset(draftTemp+int(intptr_t(lv_event_get_user_data(e))));refreshSensorSettings();}
+void closeSensorSettings(lv_event_t*){lv_obj_add_flag(sensorPanel,LV_OBJ_FLAG_HIDDEN);}
+void saveSensorSettings(lv_event_t*){
+ bool enabled=lv_obj_has_state(sensorSwitch,LV_STATE_CHECKED),outside=lv_dropdown_get_selected(sensorSource)==1;
+ uint32_t v=0x31000000u|uint32_t(draftTemp+150)|(enabled?512u:0u)|(outside?1024u:0u);
+ Preferences p;bool ok=false;if(p.begin("sensortx31",false)){ok=p.putUInt("config",v)==sizeof(uint32_t);p.end();}
+ if(ok){temperatureOffsetTenths=draftTemp;sensorTxEnabled=enabled;weatherOutside=outside;if(!gatewayClient()){temp=SensorTx::temperature(rawTemperature,temperatureOffsetTenths);updateSensorSnapshot();}}
+ lv_label_set_text(sensorStatus,ok?(enabled?"SAVED - TX ENABLED":"SAVED - TX OFF"):"SAVE FAILED");center(sensorStatus,385);refreshSensorSettings();
+}
+void openSensorSettings(lv_event_t*){
+ if(!sensorPanel){
+  sensorPanel=lv_obj_create(lv_layer_top());lv_obj_set_size(sensorPanel,480,480);lv_obj_set_pos(sensorPanel,0,0);lv_obj_clear_flag(sensorPanel,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_set_style_bg_color(sensorPanel,lv_color_hex(AndroidPalette::settings),0);lv_obj_set_style_bg_opa(sensorPanel,LV_OPA_COVER,0);lv_obj_set_style_pad_all(sensorPanel,0,0);lv_obj_set_style_border_width(sensorPanel,0,0);lv_obj_set_style_radius(sensorPanel,0,0);
+  text(sensorPanel,"SENSORS / NMEA 2000",&inter_24,240,25);text(sensorPanel,"AIR TEMPERATURE CORRECTION",&inter_16,240,57);
+  sensorValue=text(sensorPanel,"",&inter_24,240,94);sensorPreview=text(sensorPanel,"",&inter_16,240,126);
+  depthButton(sensorPanel,"-1.0",12,151,110,53,adjustSensorTemp,(void*)intptr_t(-10));depthButton(sensorPanel,"-0.1",128,151,110,53,adjustSensorTemp,(void*)intptr_t(-1));depthButton(sensorPanel,"+0.1",244,151,110,53,adjustSensorTemp,(void*)intptr_t(1));depthButton(sensorPanel,"+1.0",360,151,108,53,adjustSensorTemp,(void*)intptr_t(10));
+  text(sensorPanel,"AIR SENSOR LOCATION",&inter_16,110,242);sensorSource=lv_dropdown_create(sensorPanel);lv_dropdown_set_options(sensorSource,"INSIDE\nOUTSIDE");lv_obj_set_size(sensorSource,190,43);lv_obj_set_pos(sensorSource,275,221);
+  text(sensorPanel,"BROADCAST SENSOR DATA",&inter_16,150,300);sensorSwitch=lv_switch_create(sensorPanel);lv_obj_set_size(sensorSwitch,82,38);lv_obj_set_pos(sensorSwitch,372,281);
+  text(sensorPanel,"VERIFY COMPASS BEFORE ENABLING",&inter_16,240,337,0xffbb45);text(sensorPanel,"NO AUTOPILOT COMMANDS",&inter_16,240,360);
+  sensorStatus=text(sensorPanel,"",&inter_16,240,385);
+  depthButton(sensorPanel,"SAVE",12,411,220,55,saveSensorSettings);depthButton(sensorPanel,"BACK",248,411,220,55,closeSensorSettings);
+ }
+ draftTemp=temperatureOffsetTenths;lv_dropdown_set_selected(sensorSource,weatherOutside?1:0);if(sensorTxEnabled)lv_obj_add_state(sensorSwitch,LV_STATE_CHECKED);else lv_obj_clear_state(sensorSwitch,LV_STATE_CHECKED);
+ lv_obj_clear_flag(sensorPanel,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(sensorPanel);lv_label_set_text(sensorStatus,gatewayClient()?"SET ON WIRED MASTER":"");refreshSensorSettings();
+}
 void refreshAlign(){
  if(!alignPanel||lv_obj_has_flag(alignPanel,LV_OBJ_FLAG_HIDDEN))return;
  float raw=experimentalMag(millis());
@@ -244,7 +290,7 @@ void updateExtras(uint32_t now,const Nav& n,float mag,float aws,float awa,float 
  auto p=lv_scr_act();
  if(p==pages[6]){drawMainCompass(now,n,mag,aws,awa,tws,twa,att);
  }else if(p==pages[7]){
- bool e=envSeen&&now-envStamp<5000;labelValue(weatherP,105,"%.1f",e?pressure:NAN);char b[24];snprintf(b,sizeof b,e?"%.1f C":"--",temp);lv_label_set_text(weatherT,b);snprintf(b,sizeof b,e?"%.0f %%":"--",humidity);lv_label_set_text(weatherH,b);float g=humidity>0?logf(humidity/100)+17.62f*temp/(243.12f+temp):NAN;snprintf(b,sizeof b,e&&isfinite(g)?"%.1f C":"--",243.12f*g/(17.62f-g));lv_label_set_text(weatherD,b);lv_obj_update_layout(weatherT);lv_obj_update_layout(weatherH);lv_obj_update_layout(weatherD);lv_obj_align(weatherT,LV_ALIGN_TOP_LEFT,80-lv_obj_get_width(weatherT)/2,402);lv_obj_align(weatherH,LV_ALIGN_TOP_LEFT,240-lv_obj_get_width(weatherH)/2,402);lv_obj_align(weatherD,LV_ALIGN_TOP_LEFT,400-lv_obj_get_width(weatherD)/2,402);
+ bool e=envSeen&&now-envStamp<5000;labelValue(weatherP,105,"%.1f",e?pressure:NAN);char b[24];snprintf(b,sizeof b,e?"%.1f C":"--",temp);lv_label_set_text(weatherT,b);snprintf(b,sizeof b,e?"%.0f %%":"--",humidity);lv_label_set_text(weatherH,b);float dew=SensorTx::dewPoint(temp,humidity);snprintf(b,sizeof b,e&&isfinite(dew)?"%.1f C":"--",dew);lv_label_set_text(weatherD,b);lv_obj_update_layout(weatherT);lv_obj_update_layout(weatherH);lv_obj_update_layout(weatherD);lv_obj_align(weatherT,LV_ALIGN_TOP_LEFT,80-lv_obj_get_width(weatherT)/2,402);lv_obj_align(weatherH,LV_ALIGN_TOP_LEFT,240-lv_obj_get_width(weatherH)/2,402);lv_obj_align(weatherD,LV_ALIGN_TOP_LEFT,400-lv_obj_get_width(weatherD)/2,402);
  }else if(p==pages[8]){
  bool valid[]={att,envSeen&&now-envStamp<5000,isfinite(aws)&&isfinite(awa),isfinite(sog),fresh(n.depth,now),fresh(n.waypoint,now)};
  for(int i=0;i<6;i++){lv_label_set_text(diagRows[i],valid[i]?"VALID":"LOST");lv_obj_set_style_text_color(diagRows[i],lv_color_hex(tint(valid[i]?0x55e47d:0xff4a52)),0);lv_obj_align(diagRows[i],LV_ALIGN_TOP_RIGHT,-20,75+i*51);}
