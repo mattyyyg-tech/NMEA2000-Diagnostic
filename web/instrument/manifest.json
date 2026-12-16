@@ -1,13 +1,13 @@
 {
-  "name": "Marine Instruments V0.30 (fixed IMU mount, experimental heading)",
-  "version": "0.30",
+  "name": "Marine Instruments V0.31 (NMEA 2000 sensor broadcasts and temperature correction)",
+  "version": "0.31",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "instrument-v0.30-b651f9fe95b6.bin",
+          "path": "instrument-v0.31-ad90f0f687da.bin",
           "offset": 0
         }
       ]

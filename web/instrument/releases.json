@@ -1,6 +1,15 @@
 {
-  "latest": "0.30",
+  "latest": "0.31",
   "releases": [
+    {
+      "version": "0.31",
+      "description": "Experimental opt-in NMEA 2000 sensor broadcasting: magnetic heading, turn rate, heel, pitch, air temperature, humidity, pressure and dew point; saved temperature correction. Verify sensor accuracy before selecting as navigation source.",
+      "manifest": "manifest-v031.json",
+      "binary": "instrument-v0.31-ad90f0f687da.bin",
+      "sha256": "ad90f0f687dac5b251a10d53044d3fb68f9452fe94c58c57757432d2d9247aca",
+      "size": 2856272,
+      "checksum": "SHA256-v031.txt"
+    },
     {
       "version": "0.30",
       "description": "Experimental tilt-compensated magnetic heading, rotating compass rose and manual alignment. Fixed IMU mount: +Y bow, +X starboard, +Z up. Display only; hardware calibration and direction checks required.",
@@ -36,15 +45,6 @@
       "sha256": "27cbb3f8ab701095376a673bcdc6994528a9db0074ee3158aff9ca1c11f2c9a4",
       "size": 2859296,
       "checksum": "SHA256-v026.txt"
-    },
-    {
-      "version": "0.25",
-      "description": "Three-second hold of last valid depth on numerical dashboard; invalid samples do not extend hold.",
-      "manifest": "manifest-v025.json",
-      "binary": "instrument-v0.25-a7bf067e87a0.bin",
-      "sha256": "a7bf067e87a08b0237a70e7ea8e04f17966f2e733d284b0278c34d19a1ac11a7",
-      "size": 2857024,
-      "checksum": "SHA256-v025.txt"
     }
   ]
 }
