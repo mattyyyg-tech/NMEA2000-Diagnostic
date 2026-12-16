@@ -3,11 +3,11 @@
   "releases": [
     {
       "version": "0.30",
-      "description": "Experimental tilt-compensated magnetic heading, rotating compass rose and retained one-point manual alignment. Display only; verify mounting and full calibration before navigation.",
+      "description": "Experimental tilt-compensated magnetic heading, rotating compass rose and manual alignment. Fixed IMU mount: +Y bow, +X starboard, +Z up. Display only; hardware calibration and direction checks required.",
       "manifest": "manifest-v030.json",
-      "binary": "instrument-v0.30-732c1ce98a23.bin",
-      "sha256": "732c1ce98a23830f635013d1c823bd8317c5e3d13aa6ce762cfe5b74353b060a",
-      "size": 2850528,
+      "binary": "instrument-v0.30-b651f9fe95b6.bin",
+      "sha256": "b651f9fe95b6a216ae133ba796d56727369bfe7205ce54eaeae93403d30afc2a",
+      "size": 2850176,
       "checksum": "SHA256-v030.txt"
     },
     {

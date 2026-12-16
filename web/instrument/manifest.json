@@ -1,5 +1,5 @@
 {
-  "name": "Marine Instruments V0.30 (experimental magnetic heading display)",
+  "name": "Marine Instruments V0.30 (fixed IMU mount, experimental heading)",
   "version": "0.30",
   "new_install_prompt_erase": true,
   "builds": [
@@ -7,7 +7,7 @@
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "instrument-v0.30-732c1ce98a23.bin",
+          "path": "instrument-v0.30-b651f9fe95b6.bin",
           "offset": 0
         }
       ]

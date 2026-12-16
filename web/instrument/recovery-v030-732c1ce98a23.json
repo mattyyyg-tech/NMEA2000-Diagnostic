@@ -1,0 +1,9 @@
+{
+  "version": "0.30",
+  "description": "Experimental tilt-compensated magnetic heading, rotating compass rose and retained one-point manual alignment. Display only; verify mounting and full calibration before navigation.",
+  "manifest": "manifest-v030.json",
+  "binary": "instrument-v0.30-732c1ce98a23.bin",
+  "sha256": "732c1ce98a23830f635013d1c823bd8317c5e3d13aa6ce762cfe5b74353b060a",
+  "size": 2850528,
+  "checksum": "SHA256-v030.txt"
+}
