@@ -1,6 +1,15 @@
 {
-  "latest": "0.31",
+  "latest": "0.32",
   "releases": [
+    {
+      "version": "0.32",
+      "description": "Independent weather sensor validity, legacy PGN 130310, staggered weather transmission and send counters. Retains V0.31 heading and temperature correction. Experimental; verify before use as navigation source.",
+      "manifest": "manifest-v032.json",
+      "binary": "instrument-v0.32-ea05c384f056.bin",
+      "sha256": "ea05c384f05676b3618ffbce46e41dbff8083c07d54ebe0838e2707bd4467c6e",
+      "size": 2856960,
+      "checksum": "SHA256-v032.txt"
+    },
     {
       "version": "0.31",
       "description": "Experimental opt-in NMEA 2000 sensor broadcasting: magnetic heading, turn rate, heel, pitch, air temperature, humidity, pressure and dew point; saved temperature correction. Verify sensor accuracy before selecting as navigation source.",
@@ -36,15 +45,6 @@
       "sha256": "4671684f2f1cfe7989ea7a6e807ec4628bec427c22f5b08a9d071e840da15eb1",
       "size": 2859728,
       "checksum": "SHA256-v027.txt"
-    },
-    {
-      "version": "0.26",
-      "description": "PSRAM working buffers, on-demand AIS details, SD polar archives and expanded memory diagnostics.",
-      "manifest": "manifest-v026.json",
-      "binary": "instrument-v0.26-27cbb3f8ab70.bin",
-      "sha256": "27cbb3f8ab701095376a673bcdc6994528a9db0074ee3158aff9ca1c11f2c9a4",
-      "size": 2859296,
-      "checksum": "SHA256-v026.txt"
     }
   ]
 }

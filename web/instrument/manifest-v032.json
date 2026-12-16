@@ -1,0 +1,16 @@
+{
+  "name": "Marine Instruments V0.32 (weather transmission compatibility and diagnostics)",
+  "version": "0.32",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "instrument-v0.32-ea05c384f056.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}
