@@ -11,6 +11,7 @@
 #include "screen_config_c_api.h"
 #include "nmea2000_config.h"
 #include "SensorTx.h"
+#include "WeatherRx.h"
 extern void marine_weather_tx_stats(uint32_t& sent,uint32_t& failed);
 #include "anchor_display.h"
 #include "ais_display.h"
@@ -38,7 +39,7 @@ namespace {
 constexpr float RAD=0.017453292519943295f, KNOTS=1.94384449f;
 constexpr int C=240, W=480;
 struct Sample { float a=NAN,b=NAN,c=NAN; uint32_t at=0; bool valid=false; };
-struct Nav { Sample wind,windTrueBoat,windTrueWater,gps,heading,variation,position,depth,lastGoodDepth,waterSpeed,waypoint;uint32_t windPackets=0,apparentPackets=0,windLastAt=0;uint8_t windReference=255;float waypointLat=NAN,waypointLon=NAN;uint32_t waypointPackets=0; };
+struct Nav { Sample wind,windTrueBoat,windTrueWater,gps,heading,variation,position,depth,lastGoodDepth,waterSpeed,waypoint,airTemp,airHumidity,baroPressure,dewPoint;uint32_t windPackets=0,apparentPackets=0,windLastAt=0;uint8_t windReference=255;float waypointLat=NAN,waypointLon=NAN;uint32_t waypointPackets=0; };
 Nav live;
 uint32_t lastEngineRun=0;bool engineRunSeen=false;
 portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
@@ -135,7 +136,7 @@ void noGoChange(lv_event_t* e){
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY SETTINGS · V0.32",&inter_24,240,24);
+ text(controls,"DISPLAY SETTINGS · V0.33",&inter_24,240,24);
  text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
  char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);
@@ -589,6 +590,12 @@ void instrument_receive(uint32_t p,const uint8_t* b,int len){
  else if(p==129284){auto w=decode129284(b,len);live.waypointPackets++;live.waypointLat=w.lat;live.waypointLon=w.lon;store(live.waypoint,w.bearing,w.ref,0,w.valid);}
  else if(p==129283&&len>=2&&((b[1]>>6)&3)==1){live.waypoint.valid=false;live.waypointLat=live.waypointLon=NAN;}
  else if(p==127250&&len>=8){auto h=u16(b+1);int16_t v=int16_t(u16(b+5));unsigned ref=b[7]&3;store(live.heading,h*.0001f/RAD,ref,v<32766? v*.0001f/RAD:NAN,angleOK(h)&&ref<=1);}
+ else if(p>=130310&&p<=130316){auto w=WeatherRx::decode(p,b,len);
+  if(isfinite(w.temp))store(live.airTemp,w.temp,0,0,true);
+  if(isfinite(w.rh))store(live.airHumidity,w.rh,0,0,true);
+  if(isfinite(w.pressure))store(live.baroPressure,w.pressure,0,0,true);
+  if(isfinite(w.dew))store(live.dewPoint,w.dew,0,0,true);
+ }
  else if(p==127258&&len>=6){int16_t v=int16_t(u16(b+4));store(live.variation,v*.0001f/RAD,0,0,v<32766);}
  else if(p==129026&&len>=6){auto c=u16(b+2),s=u16(b+4);store(live.gps,angleOK(c)?c*.0001f/RAD:NAN,s*.01f,b[1]&3,s<65534);}
  else if(p==129025&&len>=8){double lat=int32_t(u32(b))*1e-7,lon=int32_t(u32(b+4))*1e-7;store(live.position,lat,lon,0,fabs(lat)<=90&&fabs(lon)<=180);}

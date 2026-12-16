@@ -1,8 +1,8 @@
-name: Build Marine Instruments V0.32 ST heading test
+name: Build Marine Instruments V0.33 ST heading test
 on:
   workflow_dispatch:
   push:
-    branches: [instruments-v032-weather-tx]
+    branches: [instruments-v033-weather-rx]
 permissions:
   contents: read
 jobs:
@@ -29,6 +29,8 @@ jobs:
         run: g++ -std=c++11 -Wall -Wextra instrument/tests/st_heading.cpp -o /tmp/st_heading && /tmp/st_heading
       - name: Test temperature correction and sensor validity
         run: g++ -std=c++11 -Wall -Wextra instrument/tests/sensor_tx.cpp -o /tmp/sensor_tx && /tmp/sensor_tx
+      - name: Test incoming weather PGN decoding
+        run: g++ -std=c++11 -Wall -Wextra instrument/tests/weather_rx.cpp -o /tmp/weather_rx && /tmp/weather_rx
       - name: Install compiler
         run: python -m pip install platformio
       - name: Apply four-screen source
@@ -50,12 +52,12 @@ jobs:
           Path('out/SHA256SUMS.txt').write_text(sha+'  instrument-full.bin\n')
           for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
               shutil.copyfile(Path('upstream')/n,Path('out')/n)
-          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.32 (experimental)','version':'0.32','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=032','offset':0}]}]},indent=2))
+          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.33 (experimental)','version':'0.33','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=033','offset':0}]}]},indent=2))
           print('Verified SHA256:',sha)
           PY
           git -C upstream rev-parse HEAD > out/upstream-commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: marine-instruments-v032-weather-tx-test
+          name: marine-instruments-v033-weather-rx-test
           path: out/
           if-no-files-found: error

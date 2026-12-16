@@ -18,7 +18,7 @@ bool gwAllowed(uint32_t p,int n){
  case 127488:return n>=3;case 128259:return n>=3;case 128267:return n>=5;case 129025:return n>=8;case 129026:return n>=6;
  case 129029:return n>=43;case 129038:return n>=26;case 129039:return n>=25;case 129283:return n>=6;case 129284:return n>=34;
  case 129794:return n>=74;case 129809:return n>=25;case 129810:return n>=32;
- case 130306:return n>=6;case 130310:return n>=8;case 130311:return n>=8;case 130312:return n>=7;case 130314:return n>=7;case 130316:return n>=7;default:return false;
+ case 130306:return n>=6;case 130310:return n>=8;case 130311:return n>=8;case 130312:return n>=7;case 130313:return n>=8;case 130314:return n>=7;case 130316:return n>=7;default:return false;
  }
 }
 void gatewayQueue(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const uint8_t* b,int n){
@@ -70,7 +70,7 @@ void gatewayPublish(uint32_t now,const Nav& n,float mag,float aws,float awa,floa
  put("aws_m_s",aws);put("awa_deg",awa);put("tws_m_s",cal?NAN:tws);put("twa_deg",cal?NAN:twa);put("sog_m_s",sog);put("stw_m_s",fresh(n.waterSpeed,now)?n.waterSpeed.a:NAN);j["true_wind_estimated"]=trueWindEstimated;put("cog_true_deg",fresh(n.gps,now)&&n.gps.c==0?n.gps.a:NAN);
  put("latitude_deg",fresh(n.position,now)?n.position.a:NAN);put("longitude_deg",fresh(n.position,now)?n.position.b:NAN);put("depth_transducer_m",fresh(n.depth,now)?n.depth.a:NAN);
  put("waypoint_bearing_deg",fresh(n.waypoint,now)?n.waypoint.a:NAN);j["waypoint_reference"]=fresh(n.waypoint,now)?(n.waypoint.b==0?"true":"magnetic"):"unknown";
- put("pressure_hpa",a.flags&4?pressure:NAN);put("temperature_c",a.flags&4?temp:NAN);put("humidity_pct",a.flags&4?humidity:NAN);
+ auto w=weatherView(now,n);put("pressure_hpa",w.p);put("temperature_c",w.t);put("humidity_pct",w.rh);put("dew_point_c",w.dew);
  gwPayload.remove(0);serializeJson(j,gwPayload);gwSend(gwJson,GW_JSON,(const uint8_t*)gwPayload.c_str(),gwPayload.length());
 }
 void gwClose(lv_event_t*){if(gwPanel){lv_obj_del(gwPanel);gwPanel=nullptr;gwKeyboard=nullptr;}}

@@ -12,7 +12,7 @@ CompassSwing swing;
 lv_obj_t *calPage=nullptr,*calButton=nullptr,*calStatus=nullptr,*calProgress=nullptr,*calEta=nullptr,*calAction=nullptr;
 lv_obj_t *headingLabel=nullptr,*heelLabel=nullptr,*awsLabel=nullptr,*twsLabel=nullptr,*headingNote=nullptr;
 lv_obj_t *roseLabels[2][12]={},*roseTicks[2][72]={},*marks[2][3]={},*redDots[8][13]={};
-lv_obj_t *calHeading=nullptr,*weatherP=nullptr,*weatherT=nullptr,*weatherH=nullptr,*weatherD=nullptr,*weatherChart=nullptr;
+lv_obj_t *calHeading=nullptr,*weatherP=nullptr,*weatherT=nullptr,*weatherH=nullptr,*weatherD=nullptr,*weatherChart=nullptr,*weatherSourceLabel=nullptr;
 lv_chart_series_t *pressureSeries=nullptr;
 lv_coord_t* pressureHistory=nullptr;lv_obj_t *diagLabel=nullptr;
 lv_obj_t* diagRows[7]={};lv_obj_t* windDiag=nullptr;lv_obj_t *heelBall=nullptr,*heelMarks[19]={};lv_obj_t* heelTrack=nullptr;lv_point_t heelTrackPts[91];lv_obj_t* roseLine[2][72]={};lv_point_t rosePts[2][72][2];lv_obj_t* compassArrow[2]={};lv_point_t compassArrowPts[2][4];
@@ -275,9 +275,9 @@ void buildExtras(){
  // Weather screen, real data only; history stores one sample/minute in RAM.
  p=pages[7];text(p,"BAROMETRIC PRESSURE",&inter_24,240,38);weatherP=text(p,"--",&inter_72,240,105);text(p,"hPa",&inter_24,240,155);
  weatherChart=lv_chart_create(p);lv_obj_set_size(weatherChart,430,160);lv_obj_set_pos(weatherChart,25,180);lv_chart_set_type(weatherChart,LV_CHART_TYPE_LINE);lv_chart_set_point_count(weatherChart,1440);lv_chart_set_range(weatherChart,LV_CHART_AXIS_PRIMARY_Y,9800,10400);lv_chart_set_update_mode(weatherChart,LV_CHART_UPDATE_MODE_SHIFT);pressureSeries=lv_chart_add_series(weatherChart,lv_color_hex(0xffdf00),LV_CHART_AXIS_PRIMARY_Y);pressureHistory=psArray<lv_coord_t>(1440);if(pressureHistory)lv_chart_set_ext_y_array(weatherChart,pressureSeries,pressureHistory);lv_chart_set_all_value(weatherChart,pressureSeries,LV_CHART_POINT_NONE);lv_obj_set_style_bg_color(weatherChart,lv_color_black(),0);lv_obj_set_style_line_width(weatherChart,2,LV_PART_ITEMS);
- text(p,"24h graph · SD CSV archive",&inter_16,240,354);weatherT=text(p,"--",&inter_24,80,415);weatherH=text(p,"--",&inter_24,240,415);weatherD=text(p,"--",&inter_24,400,415);text(p,"AIR TEMP",&inter_16,80,383);text(p,"HUMIDITY",&inter_16,240,383);text(p,"DEW POINT",&inter_16,400,383);
+ weatherSourceLabel=text(p,"24h · WEATHER SOURCE --",&inter_16,240,354);weatherT=text(p,"--",&inter_24,80,415);weatherH=text(p,"--",&inter_24,240,415);weatherD=text(p,"--",&inter_24,400,415);text(p,"AIR TEMP",&inter_16,80,383);text(p,"HUMIDITY",&inter_16,240,383);text(p,"DEW POINT",&inter_16,400,383);
  p=pages[8];text(p,"SENSOR DIAGNOSTICS",&inter_24,240,35);
- const char* names[]={"ST IMU ATTITUDE","BME280 ENVIRONMENT","NMEA WIND · 130306","GPS · 129026","DEPTH · 128267","WAYPOINT · 129284","MAG HEADING"};
+ const char* names[]={"ST IMU ATTITUDE","WEATHER SOURCE","NMEA WIND · 130306","GPS · 129026","DEPTH · 128267","WAYPOINT · 129284","MAG HEADING"};
  for(int i=0;i<7;i++){int y=88+i*51;auto l=text(p,names[i],&inter_16,240,y);lv_obj_align(l,LV_ALIGN_TOP_LEFT,20,y-10);diagRows[i]=text(p,"--",&inter_24,240,y);lv_obj_align(diagRows[i],LV_ALIGN_TOP_RIGHT,-20,y-13);}
  windDiag=text(p,"WIND RX: --",&inter_16,240,428,0xaebbc7);text(p,"READ-ONLY - NO STEERING OUTPUT",&inter_16,240,462,0xaebbc7);
  calPage=lv_obj_create(NULL);lv_obj_clear_flag(calPage,LV_OBJ_FLAG_SCROLLABLE);lv_obj_set_style_bg_color(calPage,lv_color_black(),0);lv_obj_set_style_bg_opa(calPage,LV_OPA_COVER,0);lv_obj_set_style_pad_all(calPage,0,0);
@@ -285,16 +285,33 @@ void buildExtras(){
  calProgress=lv_arc_create(calPage);lv_obj_set_size(calProgress,154,154);lv_obj_set_pos(calProgress,163,185);lv_arc_set_rotation(calProgress,270);lv_arc_set_bg_angles(calProgress,0,360);lv_arc_set_range(calProgress,0,100);lv_arc_set_value(calProgress,0);lv_obj_remove_style(calProgress,NULL,LV_PART_KNOB);lv_obj_clear_flag(calProgress,LV_OBJ_FLAG_CLICKABLE);lv_obj_set_style_arc_color(calProgress,lv_color_hex(0x48df70),LV_PART_INDICATOR);lv_obj_set_style_arc_width(calProgress,10,LV_PART_INDICATOR);
  calEta=text(calPage,"0%",&inter_24,240,255);calStatus=text(calPage,"MAG CALIBRATION PENDING",&inter_16,240,358);calButton=extraButton(calPage,"START / REVERSE / SAVE",380,calPress);extraButton(calPage,"CANCEL / RETURN",432,closeCal);
 }
+// Network and local sensor values are separate: received data must never enter CAN TX snapshot.
+struct WeatherView{float p,t,rh,dew;bool local,network;};
+WeatherView weatherView(uint32_t now,const Nav& n){
+ bool localFresh=envStamp&&uint32_t(now-envStamp)<5000&&(envOK||gatewayClient());
+ float lp=localFresh&&isfinite(pressure)&&pressure>=300&&pressure<=1100?pressure:NAN;
+ float lt=localFresh&&isfinite(temp)&&temp>=-55&&temp<=100?temp:NAN;
+ float lr=localFresh&&isfinite(humidity)&&humidity>=0&&humidity<=100?humidity:NAN;
+ float ld=SensorTx::dewPoint(lt,lr);
+ auto net=[&](const Sample&s){return fresh(s,now)?s.a:NAN;};
+ WeatherView v={WeatherRx::choose(lp,net(n.baroPressure)),WeatherRx::choose(lt,net(n.airTemp)),WeatherRx::choose(lr,net(n.airHumidity)),WeatherRx::choose(ld,net(n.dewPoint)),false,false};
+ v.local=isfinite(lp)||isfinite(lt)||isfinite(lr)||isfinite(ld);
+ v.network=(!isfinite(lp)&&isfinite(v.p))||(!isfinite(lt)&&isfinite(v.t))||(!isfinite(lr)&&isfinite(v.rh))||(!isfinite(ld)&&isfinite(v.dew));
+ return v;
+}
 void updateExtras(uint32_t now,const Nav& n,float mag,float aws,float awa,float tws,float twa,float sog){
  lastSog=isfinite(sog)?sog*KNOTS:NAN;bool local=localHeadingValid(now),att=imuSeen&&now-imuStamp<350;
- if(now-pressureLog>=60000){pressureLog=now;bool valid=envSeen&&now-envStamp<5000;lv_chart_set_next_value(weatherChart,pressureSeries,valid?int(pressure*10):LV_CHART_POINT_NONE);if(valid&&SD_IsMounted()){File f=SD_MMC.open("/weather-v013.csv",FILE_APPEND);if(f){f.printf("%lu,%.2f,%.2f,%.2f\n",(unsigned long)(now/1000),pressure,temp,humidity);f.close();}}}
+ auto w=weatherView(now,n);
+ if(now-pressureLog>=60000){pressureLog=now;bool valid=isfinite(w.p);lv_chart_set_next_value(weatherChart,pressureSeries,valid?int(w.p*10):LV_CHART_POINT_NONE);if((valid||isfinite(w.t)||isfinite(w.rh))&&SD_IsMounted()){File f=SD_MMC.open("/weather-v013.csv",FILE_APPEND);if(f){f.printf("%lu,%.2f,%.2f,%.2f\n",(unsigned long)(now/1000),w.p,w.t,w.rh);f.close();}}}
  auto p=lv_scr_act();
  if(p==pages[6]){drawMainCompass(now,n,mag,aws,awa,tws,twa,att);
  }else if(p==pages[7]){
- bool e=envSeen&&now-envStamp<5000;labelValue(weatherP,105,"%.1f",e?pressure:NAN);char b[24];snprintf(b,sizeof b,e?"%.1f C":"--",temp);lv_label_set_text(weatherT,b);snprintf(b,sizeof b,e?"%.0f %%":"--",humidity);lv_label_set_text(weatherH,b);float dew=SensorTx::dewPoint(temp,humidity);snprintf(b,sizeof b,e&&isfinite(dew)?"%.1f C":"--",dew);lv_label_set_text(weatherD,b);lv_obj_update_layout(weatherT);lv_obj_update_layout(weatherH);lv_obj_update_layout(weatherD);lv_obj_align(weatherT,LV_ALIGN_TOP_LEFT,80-lv_obj_get_width(weatherT)/2,402);lv_obj_align(weatherH,LV_ALIGN_TOP_LEFT,240-lv_obj_get_width(weatherH)/2,402);lv_obj_align(weatherD,LV_ALIGN_TOP_LEFT,400-lv_obj_get_width(weatherD)/2,402);
+ labelValue(weatherP,105,"%.1f",w.p);char b[24];snprintf(b,sizeof b,isfinite(w.t)?"%.1f C":"--",w.t);lv_label_set_text(weatherT,b);snprintf(b,sizeof b,isfinite(w.rh)?"%.0f %%":"--",w.rh);lv_label_set_text(weatherH,b);snprintf(b,sizeof b,isfinite(w.dew)?"%.1f C":"--",w.dew);lv_label_set_text(weatherD,b);lv_obj_update_layout(weatherT);lv_obj_update_layout(weatherH);lv_obj_update_layout(weatherD);lv_obj_align(weatherT,LV_ALIGN_TOP_LEFT,80-lv_obj_get_width(weatherT)/2,402);lv_obj_align(weatherH,LV_ALIGN_TOP_LEFT,240-lv_obj_get_width(weatherH)/2,402);lv_obj_align(weatherD,LV_ALIGN_TOP_LEFT,400-lv_obj_get_width(weatherD)/2,402);
+ lv_label_set_text(weatherSourceLabel,w.local&&w.network?"24h · LOCAL + NMEA 2000":w.network?"24h · NMEA 2000":w.local?(gatewayClient()?"24h · WI-FI":"24h · LOCAL SENSOR"):"24h · WEATHER DATA LOST");center(weatherSourceLabel,354);
  }else if(p==pages[8]){
- bool valid[]={att,envSeen&&now-envStamp<5000,isfinite(aws)&&isfinite(awa),isfinite(sog),fresh(n.depth,now),fresh(n.waypoint,now)};
+ bool valid[]={att,isfinite(w.p)||isfinite(w.t)||isfinite(w.rh),isfinite(aws)&&isfinite(awa),isfinite(sog),fresh(n.depth,now),fresh(n.waypoint,now)};
  for(int i=0;i<6;i++){lv_label_set_text(diagRows[i],valid[i]?"VALID":"LOST");lv_obj_set_style_text_color(diagRows[i],lv_color_hex(tint(valid[i]?0x55e47d:0xff4a52)),0);lv_obj_align(diagRows[i],LV_ALIGN_TOP_RIGHT,-20,75+i*51);}
+ lv_label_set_text(diagRows[1],w.local&&w.network?"MIXED":w.network?"NMEA 2000":w.local?(gatewayClient()?"WI-FI":"LOCAL"):"LOST");lv_obj_align(diagRows[1],LV_ALIGN_TOP_RIGHT,-20,126);
  char wd[80];snprintf(wd,sizeof wd,"130306: %lu / APP: %lu / REF: %u",(unsigned long)n.windPackets,(unsigned long)n.apparentPackets,unsigned(n.windReference));lv_label_set_text(windDiag,wd);center(windDiag,428);if(isfinite(aws)!=isfinite(awa)){lv_label_set_text(diagRows[2],isfinite(aws)?"SPEED ONLY":"ANGLE ONLY");lv_obj_set_style_text_color(diagRows[2],lv_color_hex(tint(0xffbb45)),0);lv_obj_align(diagRows[2],LV_ALIGN_TOP_RIGHT,-20,177);}lv_label_set_text(diagRows[6],!isfinite(displayIMUHeading(now))?"LOST":isfinite(activeAlignment())?"ALIGNED 1 PT":"UNALIGNED");lv_obj_align(diagRows[6],LV_ALIGN_TOP_RIGHT,-20,381);
  }
  else if(p==calPage){
