@@ -1,6 +1,15 @@
 {
-  "latest": "0.29",
+  "latest": "0.30",
   "releases": [
+    {
+      "version": "0.30",
+      "description": "Experimental tilt-compensated magnetic heading, rotating compass rose and retained one-point manual alignment. Display only; verify mounting and full calibration before navigation.",
+      "manifest": "manifest-v030.json",
+      "binary": "instrument-v0.30-732c1ce98a23.bin",
+      "sha256": "732c1ce98a23830f635013d1c823bd8317c5e3d13aa6ce762cfe5b74353b060a",
+      "size": 2850528,
+      "checksum": "SHA256-v030.txt"
+    },
     {
       "version": "0.29",
       "description": "Experimental ST LSM6DSOX + LIS3MDL bring-up: attitude fusion, raw magnetic data and saved manual compass alignment preview. Local magnetic heading is not enabled for navigation or steering; physical testing required.",
@@ -36,15 +45,6 @@
       "sha256": "a7bf067e87a08b0237a70e7ea8e04f17966f2e733d284b0278c34d19a1ac11a7",
       "size": 2857024,
       "checksum": "SHA256-v025.txt"
-    },
-    {
-      "version": "0.24",
-      "description": "Foreground steering markers, true-wind and waypoint diagnostics, full-size speed with performance percentage below.",
-      "manifest": "manifest-v024.json",
-      "binary": "instrument-v0.24-0a80c9c3bb50.bin",
-      "sha256": "0a80c9c3bb50b272ce8e3752264dacb88554b8425fea294d4304149680008d1d",
-      "size": 2856896,
-      "checksum": "SHA256-v024.txt"
     }
   ]
 }

@@ -1,13 +1,13 @@
 {
-  "name": "Marine Instruments V0.29 (experimental ST IMU bench test)",
-  "version": "0.29",
+  "name": "Marine Instruments V0.30 (experimental magnetic heading display)",
+  "version": "0.30",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "instrument-v0.29-89af246b88dd.bin",
+          "path": "instrument-v0.30-732c1ce98a23.bin",
           "offset": 0
         }
       ]
