@@ -43,7 +43,7 @@ shutil.copy2(Path(__file__).with_name('marine_extra.h'),src/'marine_extra.h')
 shutil.copy2(Path(__file__).with_name('CompassSwing.h'),src/'CompassSwing.h')
 p=root/'platformio.ini'
 s=p.read_text()
-s=replace(s,'    ttlappalainen/NMEA2000-library@^4.24.1','    ttlappalainen/NMEA2000-library@^4.24.1\n    https://github.com/sparkfun/SparkFun_BNO08x_Arduino_Library.git\n    adafruit/Adafruit BME280 Library@^2.2.4')
+s=replace(s,'    ttlappalainen/NMEA2000-library@^4.24.1','    ttlappalainen/NMEA2000-library@^4.24.1\n    adafruit/Adafruit BME280 Library@^2.2.4')
 p.write_text(s)
 
 shutil.copy2(Path(__file__).with_name('marine_gateway.h'),src/'marine_gateway.h')
