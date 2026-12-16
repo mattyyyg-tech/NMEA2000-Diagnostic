@@ -40,6 +40,7 @@ print('Four-screen source patched successfully')
 
 # Candidate only: use the existing shared Wire instance, not a second I2C driver.
 shutil.copy2(Path(__file__).with_name('marine_extra.h'),src/'marine_extra.h')
+shutil.copy2(Path(__file__).with_name('STHeading.h'),src/'STHeading.h')
 shutil.copy2(Path(__file__).with_name('CompassSwing.h'),src/'CompassSwing.h')
 p=root/'platformio.ini'
 s=p.read_text()

@@ -1,8 +1,8 @@
-name: Build Marine Instruments V0.29 ST IMU test
+name: Build Marine Instruments V0.30 ST heading test
 on:
   workflow_dispatch:
   push:
-    branches: [instruments-v029-st-imu]
+    branches: [instruments-v030-heading]
 permissions:
   contents: read
 jobs:
@@ -25,6 +25,8 @@ jobs:
         run: g++ -std=c++11 -Wall -Wextra instrument/tests/ais_cpa.cpp -o /tmp/ais_cpa && /tmp/ais_cpa
       - name: Test waypoint decoding and north-up transitions
         run: g++ -std=c++11 -Wall -Wextra instrument/tests/waypoint_rose.cpp -o /tmp/waypoint_rose && /tmp/waypoint_rose
+      - name: Test tilt compensated heading, offset and freshness
+        run: g++ -std=c++11 -Wall -Wextra instrument/tests/st_heading.cpp -o /tmp/st_heading && /tmp/st_heading
       - name: Install compiler
         run: python -m pip install platformio
       - name: Apply four-screen source
@@ -46,12 +48,12 @@ jobs:
           Path('out/SHA256SUMS.txt').write_text(sha+'  instrument-full.bin\n')
           for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
               shutil.copyfile(Path('upstream')/n,Path('out')/n)
-          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.29 (experimental)','version':'0.29','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=029','offset':0}]}]},indent=2))
+          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.30 (experimental)','version':'0.30','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=030','offset':0}]}]},indent=2))
           print('Verified SHA256:',sha)
           PY
           git -C upstream rev-parse HEAD > out/upstream-commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: marine-instruments-v029-st-imu-test
+          name: marine-instruments-v030-heading-test
           path: out/
           if-no-files-found: error

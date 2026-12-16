@@ -121,22 +121,22 @@ void pollSensors(){
  uint32_t now=millis();if(envOK&&now-lastEnv>=1000){lastEnv=now;temp=env.readTemperature();humidity=env.readHumidity();pressure=env.readPressure()/100;envSeen=isfinite(temp)&&isfinite(humidity)&&isfinite(pressure)&&temp>=-40&&temp<=85&&humidity>=0&&humidity<=100&&pressure>=300&&pressure<=1100;if(envSeen)envStamp=now;}
 }
 
-// Single-point compass alignment: display-only until axis mapping and full swing verified.
+// Experimental magnetic heading for main display only; not a calibrated navigation source.
+#include "STHeading.h"
 lv_obj_t *alignPanel=nullptr,*alignRefLabel=nullptr,*alignLiveLabel=nullptr,*alignOffsetLabel=nullptr,*alignStatus=nullptr;
-int alignRef=0;float alignOffset=NAN;
+int alignRef=0;float alignOffset=NAN;int alignMount=-1;
+void loadCompassAlignment(){
+ alignOffset=NAN;alignMount=mountYaw;Preferences p;
+ if(p.begin("stcompass",true)){uint32_t v=p.getUInt("align",0);p.end();alignOffset=STHeading::offset(v,unsigned(mountYaw));}
+}
+float activeAlignment(){return alignMount==mountYaw?alignOffset:NAN;}
 float experimentalMag(uint32_t now){
  using namespace STBringup;
- if(!imuOK||!gravityValid||!imuSeen||now-imuStamp>=350||!magStamp||now-magStamp>=350)return NAN;
- // Provisional board-axis mapping. Verify yaw sign and tilt on physical hardware.
- Axis3 m=magRaw;float field=length(m);
- if(!isfinite(field)||field<15||field>100)return NAN;
- Axis3 north=add(m,scale(gravity,-dot(m,gravity)));
- if(length(north)<5)return NAN;
- Axis3 east=crossAxis(north,gravity),f=forwardAxis();
- float x=dot(f,east),y=dot(f,north);
- if(hypotf(x,y)<5)return NAN;
- return wrap(atan2f(x,y)/RAD);
+ if(!imuOK||!gravityValid||!imuSeen||!STHeading::fresh(now,imuStamp)||!STHeading::fresh(now,magStamp))return NAN;
+ // Axis mapping is provisional until physical rotation/tilt checks.
+ return STHeading::heading(magRaw,gravity,forwardAxis());
 }
+float displayIMUHeading(uint32_t now){return STHeading::aligned(experimentalMag(now),activeAlignment());}
 void refreshAlign(){
  if(!alignPanel||lv_obj_has_flag(alignPanel,LV_OBJ_FLAG_HIDDEN))return;
  float raw=experimentalMag(millis());
@@ -157,8 +157,8 @@ void saveAlign(lv_event_t*){
  uint32_t packed=0x29000000u|(uint32_t(mountYaw)<<16)|uint32_t(q);
  Preferences p;bool ok=false;
  if(p.begin("stcompass",false)){ok=p.putUInt("align",packed)==sizeof(uint32_t);p.end();}
- if(ok)alignOffset=(q-1800)*0.1f;
- lv_label_set_text(alignStatus,ok?"SAVED - PREVIEW ONLY":"SAVE FAILED");center(alignStatus,342);refreshAlign();
+ if(ok){alignOffset=(q-1800)*0.1f;alignMount=mountYaw;}
+ lv_label_set_text(alignStatus,ok?"SAVED - DISPLAY ALIGNED":"SAVE FAILED");center(alignStatus,342);refreshAlign();
 }
 void resetAlign(lv_event_t*){
  Preferences p;bool ok=false;if(p.begin("stcompass",false)){ok=p.putUInt("align",0)==sizeof(uint32_t);p.end();}
@@ -185,8 +185,7 @@ void openAlign(lv_event_t*){
   depthButton(alignPanel,"RESET",168,365,144,90,resetAlign);
   depthButton(alignPanel,"BACK",318,365,150,90,closeAlign);
  }
- alignOffset=NAN;Preferences p;
- if(p.begin("stcompass",true)){uint32_t v=p.getUInt("align",0);p.end();if((v&0xff000000u)==0x29000000u&&((v>>16)&255)==unsigned(mountYaw)&&(v&0xffffu)<=3600)alignOffset=(int(v&0xffffu)-1800)*0.1f;}
+ loadCompassAlignment();
  float raw=experimentalMag(millis());
  if(isfinite(raw))alignRef=int(lroundf(wrap(raw+(isfinite(alignOffset)?alignOffset:0))))%360;
  lv_label_set_text(alignStatus,"KEEP BOAT STEADY WHEN SAVING");center(alignStatus,342);
@@ -231,7 +230,7 @@ void buildExtras(){
  weatherChart=lv_chart_create(p);lv_obj_set_size(weatherChart,430,160);lv_obj_set_pos(weatherChart,25,180);lv_chart_set_type(weatherChart,LV_CHART_TYPE_LINE);lv_chart_set_point_count(weatherChart,1440);lv_chart_set_range(weatherChart,LV_CHART_AXIS_PRIMARY_Y,9800,10400);lv_chart_set_update_mode(weatherChart,LV_CHART_UPDATE_MODE_SHIFT);pressureSeries=lv_chart_add_series(weatherChart,lv_color_hex(0xffdf00),LV_CHART_AXIS_PRIMARY_Y);pressureHistory=psArray<lv_coord_t>(1440);if(pressureHistory)lv_chart_set_ext_y_array(weatherChart,pressureSeries,pressureHistory);lv_chart_set_all_value(weatherChart,pressureSeries,LV_CHART_POINT_NONE);lv_obj_set_style_bg_color(weatherChart,lv_color_black(),0);lv_obj_set_style_line_width(weatherChart,2,LV_PART_ITEMS);
  text(p,"24h graph · SD CSV archive",&inter_16,240,354);weatherT=text(p,"--",&inter_24,80,415);weatherH=text(p,"--",&inter_24,240,415);weatherD=text(p,"--",&inter_24,400,415);text(p,"AIR TEMP",&inter_16,80,383);text(p,"HUMIDITY",&inter_16,240,383);text(p,"DEW POINT",&inter_16,400,383);
  p=pages[8];text(p,"SENSOR DIAGNOSTICS",&inter_24,240,35);
- const char* names[]={"ST IMU ATTITUDE","BME280 ENVIRONMENT","NMEA WIND · 130306","GPS · 129026","DEPTH · 128267","WAYPOINT · 129284","MAG CALIBRATION"};
+ const char* names[]={"ST IMU ATTITUDE","BME280 ENVIRONMENT","NMEA WIND · 130306","GPS · 129026","DEPTH · 128267","WAYPOINT · 129284","MAG HEADING"};
  for(int i=0;i<7;i++){int y=88+i*51;auto l=text(p,names[i],&inter_16,240,y);lv_obj_align(l,LV_ALIGN_TOP_LEFT,20,y-10);diagRows[i]=text(p,"--",&inter_24,240,y);lv_obj_align(diagRows[i],LV_ALIGN_TOP_RIGHT,-20,y-13);}
  windDiag=text(p,"WIND RX: --",&inter_16,240,428,0xaebbc7);text(p,"READ-ONLY - NO STEERING OUTPUT",&inter_16,240,462,0xaebbc7);
  calPage=lv_obj_create(NULL);lv_obj_clear_flag(calPage,LV_OBJ_FLAG_SCROLLABLE);lv_obj_set_style_bg_color(calPage,lv_color_black(),0);lv_obj_set_style_bg_opa(calPage,LV_OPA_COVER,0);lv_obj_set_style_pad_all(calPage,0,0);
@@ -249,7 +248,7 @@ void updateExtras(uint32_t now,const Nav& n,float mag,float aws,float awa,float 
  }else if(p==pages[8]){
  bool valid[]={att,envSeen&&now-envStamp<5000,isfinite(aws)&&isfinite(awa),isfinite(sog),fresh(n.depth,now),fresh(n.waypoint,now)};
  for(int i=0;i<6;i++){lv_label_set_text(diagRows[i],valid[i]?"VALID":"LOST");lv_obj_set_style_text_color(diagRows[i],lv_color_hex(tint(valid[i]?0x55e47d:0xff4a52)),0);lv_obj_align(diagRows[i],LV_ALIGN_TOP_RIGHT,-20,75+i*51);}
- char wd[80];snprintf(wd,sizeof wd,"130306: %lu / APP: %lu / REF: %u",(unsigned long)n.windPackets,(unsigned long)n.apparentPackets,unsigned(n.windReference));lv_label_set_text(windDiag,wd);center(windDiag,428);if(isfinite(aws)!=isfinite(awa)){lv_label_set_text(diagRows[2],isfinite(aws)?"SPEED ONLY":"ANGLE ONLY");lv_obj_set_style_text_color(diagRows[2],lv_color_hex(tint(0xffbb45)),0);lv_obj_align(diagRows[2],LV_ALIGN_TOP_RIGHT,-20,177);}lv_label_set_text(diagRows[6],"PENDING");lv_obj_align(diagRows[6],LV_ALIGN_TOP_RIGHT,-20,381);
+ char wd[80];snprintf(wd,sizeof wd,"130306: %lu / APP: %lu / REF: %u",(unsigned long)n.windPackets,(unsigned long)n.apparentPackets,unsigned(n.windReference));lv_label_set_text(windDiag,wd);center(windDiag,428);if(isfinite(aws)!=isfinite(awa)){lv_label_set_text(diagRows[2],isfinite(aws)?"SPEED ONLY":"ANGLE ONLY");lv_obj_set_style_text_color(diagRows[2],lv_color_hex(tint(0xffbb45)),0);lv_obj_align(diagRows[2],LV_ALIGN_TOP_RIGHT,-20,177);}lv_label_set_text(diagRows[6],!isfinite(displayIMUHeading(now))?"LOST":isfinite(activeAlignment())?"ALIGNED 1 PT":"UNALIGNED");lv_obj_align(diagRows[6],LV_ALIGN_TOP_RIGHT,-20,381);
  }
  else if(p==calPage){
  drawRose(1,local?imuHeading:NAN);labelValue(calHeading,154,"%03.0f°",local?fmodf(roundf(imuHeading),360):NAN);
