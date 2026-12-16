@@ -117,7 +117,7 @@ s=replace(s,'#include <N2kMessages.h>','#include <N2kMessages.h>\n#include "Sens
 s=replace(s,'static void n2k_task(void* param) {',r'''extern bool marine_sensor_snapshot(SensorTx::Sample& out);
 static const unsigned long sensorPGNs[]={127250L,127251L,127257L,130311L,130312L,130313L,130314L,130316L,0};
 static void sensor_tx_poll(){
-    if(!NMEA2000.IsReadyToSend())return;
+    if(!NMEA2000_drv.SensorReadyToSend())return;
     SensorTx::Sample s={};if(!marine_sensor_snapshot(s))return;
     uint32_t now=millis();static uint32_t lastFast=0,lastAtt=0,lastWeather=0;static uint8_t sid=0;
     constexpr double rad=3.14159265358979323846/180.0;
@@ -148,4 +148,10 @@ s=replace(s,'"Marine Display",','"MadiGtech Marine Instruments",')
 s=replace(s,'        "1.0.0",                 // Software version','        "0.31",                  // Software version')
 s=replace(s,'        1,                       // Unique number','        (uint32_t)((chip^(chip>>21)^(chip>>42))&0x1fffff), // hardware-derived unique number')
 s=replace(s,'    NMEA2000.SetMode(tNMEA2000::N2km_ListenOnly, 25);','    NMEA2000.SetMode(tNMEA2000::N2km_ListenAndNode, 25);\n    NMEA2000.ExtendTransmitMessages(sensorPGNs);')
+p.write_text(s,encoding='utf-8')
+
+# The library readiness guard is protected in the pinned NMEA2000 release.
+p=root/'lib'/'NMEA2000_twai'/'NMEA2000_esp32_twai.h'
+s=p.read_text(encoding='utf-8')
+s=replace(s,'public:','public:\n    bool SensorReadyToSend() const { return IsReadyToSend(); }')
 p.write_text(s,encoding='utf-8')
