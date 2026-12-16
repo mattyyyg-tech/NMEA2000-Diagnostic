@@ -1,0 +1,98 @@
+name: Publish verified V0.30 fixed IMU mount
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-v030-mount.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Verify exact approved build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run watch 49766372934 --exit-status --repo mattyyyg-tech/NMEA2000-Diagnostic
+          test "$(gh run view 49766372934 --repo mattyyyg-tech/NMEA2000-Diagnostic --json headSha --jq .headSha)" = 'dd1c6b90b2e6057ea4b1ca5e89d65f26d18cd274'
+      - uses: actions/download-artifact@v4
+        with:
+          name: marine-instruments-v030-heading-test
+          repository: mattyyyg-tech/NMEA2000-Diagnostic
+          run-id: 49766372934
+          github-token: ${{ github.token }}
+          path: approved-build
+      - name: Verify image and update only V0.30
+        run: |
+          python - <<'PY'
+          import hashlib,json,shutil
+          from pathlib import Path
+          d=Path('web/instrument')
+          src=Path('approved-build/instrument-full.bin')
+          data=src.read_bytes()
+          digest=hashlib.sha256(data).hexdigest()
+          assert digest==Path('approved-build/SHA256SUMS.txt').read_text().split()[0]
+          assert 0x100000<len(data)<16*1024*1024
+          assert data[0]==0xe9 and data[0x8000:0x8002]==bytes.fromhex('aa50') and data[0x100000]==0xe9
+          assert json.loads(Path('approved-build/manifest.json').read_text())['version']=='0.30'
+          idx=json.loads((d/'releases.json').read_text())
+          assert idx['latest']=='0.30' and idx['releases'][0]['version']=='0.30', 'Refuse to overwrite newer version'
+          old=idx['releases'][0]
+          olddata=(d/old['binary']).read_bytes()
+          assert hashlib.sha256(olddata).hexdigest()==old['sha256']
+          def put(name,obj):
+              (d/name).write_text(json.dumps(obj,indent=2)+'\n')
+          # Preserve the previous V0.30 binary, manifest and checksum as a separate recovery record.
+          if old['sha256']!=digest:
+              prefix=old['sha256'][:12]
+              shutil.copyfile(d/'manifest-v030.json',d/f'manifest-v030-{prefix}.json')
+              shutil.copyfile(d/'SHA256-v030.txt',d/f'SHA256-v030-{prefix}.txt')
+              put(f'recovery-v030-{prefix}.json',old)
+          binary=f'instrument-v0.30-{digest[:12]}.bin'
+          shutil.copyfile(src,d/binary)
+          manifest={'name':'Marine Instruments V0.30 (fixed IMU mount, experimental heading)','version':'0.30','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':binary,'offset':0}]}]}
+          put('manifest-v030.json',manifest)
+          put('manifest.json',manifest)
+          checksum=f'{digest}  {binary}\n'
+          (d/'SHA256-v030.txt').write_text(checksum)
+          (d/'SHA256SUMS.txt').write_text(checksum)
+          idx['releases'][0]={'version':'0.30','description':'Experimental tilt-compensated magnetic heading, rotating compass rose and manual alignment. Fixed IMU mount: +Y bow, +X starboard, +Z up. Display only; hardware calibration and direction checks required.','manifest':'manifest-v030.json','binary':binary,'sha256':digest,'size':len(data),'checksum':'SHA256-v030.txt'}
+          put('releases.json',idx)
+          put('release.json',{'version':'0.30','source_run':49766372934,'source_commit':'dd1c6b90b2e6057ea4b1ca5e89d65f26d18cd274','sha256':digest,'hardware_tested':False})
+          for r in idx['releases']:
+              m=json.loads((d/r['manifest']).read_text())
+              b=(d/r['binary']).read_bytes()
+              assert m['version']==r['version'] and m['builds'][0]['parts'][0]['path']==r['binary']
+              assert len(b)==r['size'] and hashlib.sha256(b).hexdigest()==r['sha256']
+              assert (d/r['checksum']).read_text().split()[0]==r['sha256']
+          print('Verified all selectable releases; V0.30:',digest)
+          PY
+      - name: Commit verified installer files without deleting older versions
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/instrument/
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish verified V0.30 fixed IMU mounting"
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - uses: actions/deploy-pages@v4
+        id: deployment
