@@ -1,0 +1,97 @@
+name: Publish verified Marine Instruments V0.29
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v029.yml'
+permissions:
+  actions: read
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Confirm exact successful firmware run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/${{ github.repository }}/actions/runs/49710112030 --jq '. | [.head_sha,.status,.conclusion] | @tsv' > /tmp/verified-run
+          python - <<'PY'
+          from pathlib import Path
+          assert Path('/tmp/verified-run').read_text().split() == ['0f50d13b8a36d84a8bcabb6feffc78a1163a5cde','completed','success']
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: marine-instruments-v029-st-imu-test
+          path: /tmp/v029
+          run-id: 49710112030
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+      - name: Verify exact binary and update release selector
+        run: |
+          python - <<'PY'
+          import hashlib,json,shutil
+          from pathlib import Path
+          src=Path('/tmp/v029'); dest=Path('web/instrument')
+          b=(src/'instrument-full.bin').read_bytes()
+          sha=hashlib.sha256(b).hexdigest()
+          assert sha==(src/'SHA256SUMS.txt').read_text().split()[0]
+          assert 0x100000<len(b)<16*1024*1024
+          assert b[0]==0xe9 and b[0x8000:0x8002]==bytes.fromhex('aa50') and b[0x100000]==0xe9
+          m=json.loads((src/'manifest.json').read_text())
+          assert m['version']=='0.29' and m['builds'][0]['chipFamily']=='ESP32-S3' and m['builds'][0]['parts'][0]['offset']==0
+          name='instrument-v0.29-'+sha[:12]+'.bin'
+          m['name']='Marine Instruments V0.29 (experimental ST IMU bench test)'
+          m['builds'][0]['parts'][0]['path']=name
+          (dest/name).write_bytes(b)
+          manifest=json.dumps(m,indent=2)+'\n'
+          checksum=sha+'  '+name+'\n'
+          (dest/'manifest-v029.json').write_text(manifest)
+          (dest/'SHA256-v029.txt').write_text(checksum)
+          p=dest/'releases.json'; index=json.loads(p.read_text())
+          assert index['latest'] in ('0.27','0.29'), 'Unexpected latest version; do not overwrite'
+          previous=[r for r in index['releases'] if r['version']!='0.29']
+          assert any(r['version']=='0.27' for r in previous)
+          entry=dict(version='0.29',description='Experimental ST LSM6DSOX + LIS3MDL bring-up: attitude fusion, raw magnetic data and saved manual compass alignment preview. Local magnetic heading is not enabled for navigation or steering; physical testing required.',manifest='manifest-v029.json',binary=name,sha256=sha,size=len(b),checksum='SHA256-v029.txt')
+          p.write_text(json.dumps(dict(latest='0.29',releases=([entry]+previous)[:5]),indent=2)+'\n')
+          (dest/'manifest.json').write_text(manifest)
+          (dest/'SHA256SUMS.txt').write_text(checksum)
+          for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
+              shutil.copyfile(src/n,dest/n)
+          root=Path('web/index.html'); s=root.read_text()
+          link='<p><a href="instrument/">Choose a firmware version or restore an earlier release</a></p>'
+          if link not in s:
+              old='<p>Install the published marine instrument suite. See the version and release details before connecting.</p>'
+              assert old in s
+              root.write_text(s.replace(old,old+link,1))
+          print('Verified V0.29',len(b),sha)
+          PY
+      - name: Commit published firmware and release index
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/instrument web/index.html
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish Marine Instruments V0.29 ST IMU experimental build"
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - name: Allow uploaded artifact metadata to settle
+        run: sleep 12
+      - uses: actions/deploy-pages@v4
+        id: deployment
