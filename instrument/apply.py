@@ -113,13 +113,16 @@ p.write_text(s)
 shutil.copy2(Path(__file__).with_name('SensorTx.h'),src/'SensorTx.h')
 p=src/'nmea2000_config.cpp'
 s=p.read_text(encoding='utf-8')
-s=replace(s,'#include <N2kMessages.h>','#include <N2kMessages.h>\n#include "SensorTx.h"')
+s=replace(s,'#include <N2kMessages.h>','#include <N2kMessages.h>\n#include "SensorTx.h"\n#include <atomic>')
 s=replace(s,'static void n2k_task(void* param) {',r'''extern bool marine_sensor_snapshot(SensorTx::Sample& out);
-static const unsigned long sensorPGNs[]={127250L,127251L,127257L,130311L,130312L,130313L,130314L,130316L,0};
+static const unsigned long sensorPGNs[]={127250L,127251L,127257L,130310L,130311L,130312L,130313L,130314L,130316L,0};
+static std::atomic<uint32_t> weatherSent{0},weatherFailed{0};
+void marine_weather_tx_stats(uint32_t& sent,uint32_t& failed){sent=weatherSent.load();failed=weatherFailed.load();}
+static void send_weather(tN2kMsg& m){if(NMEA2000.SendMsg(m))++weatherSent;else ++weatherFailed;}
 static void sensor_tx_poll(){
     if(!NMEA2000_drv.SensorReadyToSend())return;
     SensorTx::Sample s={};if(!marine_sensor_snapshot(s))return;
-    uint32_t now=millis();static uint32_t lastFast=0,lastAtt=0,lastWeather=0;static uint8_t sid=0;
+    uint32_t now=millis();static uint32_t lastFast=0,lastAtt=0,lastWeather=0;static uint8_t sid=0,weatherSlot=0,weatherSid=0;
     constexpr double rad=3.14159265358979323846/180.0;
     tN2kMsg m;
     if(now-lastFast>=100){lastFast=now;sid=(sid+1)%253;
@@ -127,17 +130,26 @@ static void sensor_tx_poll(){
         if(SensorTx::rotationOK(s,now)){SetN2kRateOfTurn(m,sid,s.rot*rad);NMEA2000.SendMsg(m);}
     }
     if(now-lastAtt>=1000){lastAtt=now;if(SensorTx::attitudeOK(s,now)){SetN2kAttitude(m,sid,N2kDoubleNA,s.pitch*rad,s.heel*rad);NMEA2000.SendMsg(m);}}
-    if(now-lastWeather>=2000){lastWeather=now;if(SensorTx::weatherOK(s,now)){
+    // Spread weather PGNs across the cycle rather than enqueueing a burst.
+    if(now-lastWeather>=250){lastWeather=now;
+        uint8_t slot=weatherSlot;weatherSlot=(weatherSlot+1)%8;if(slot==0)weatherSid=(weatherSid+1)%253;
+        bool t=SensorTx::tempOK(s,now),rh=SensorTx::humidityOK(s,now),p=SensorTx::pressureOK(s,now);
         auto ts=s.outside?N2kts_OutsideTemperature:N2kts_InsideTemperature;
         auto hs=s.outside?N2khs_OutsideHumidity:N2khs_InsideHumidity;
-        SetN2kPGN130311(m,sid,ts,s.temp+273.15,hs,s.rh,s.pressure*100.0);NMEA2000.SendMsg(m);
-        SetN2kTemperature(m,sid,0,ts,s.temp+273.15);NMEA2000.SendMsg(m);
-        SetN2kHumidity(m,sid,0,hs,s.rh);NMEA2000.SendMsg(m);
-        SetN2kPressure(m,sid,0,N2kps_Atmospheric,s.pressure*100.0);NMEA2000.SendMsg(m);
-        SetN2kTemperatureExt(m,sid,0,ts,s.temp+273.15);NMEA2000.SendMsg(m);
-        float dp=SensorTx::dewPoint(s.temp,s.rh);
-        if(std::isfinite(dp)){SetN2kTemperature(m,sid,1,N2kts_DewPointTemperature,dp+273.15);NMEA2000.SendMsg(m);SetN2kTemperatureExt(m,sid,1,N2kts_DewPointTemperature,dp+273.15);NMEA2000.SendMsg(m);}
-    }}
+        double kelvin=t?s.temp+273.15:N2kDoubleNA;
+        double humid=rh?s.rh:N2kDoubleNA,pa=p?s.pressure*100.0:N2kDoubleNA;
+        float dp=t&&rh?SensorTx::dewPoint(s.temp,s.rh):NAN;
+        switch(slot){
+          case 0: if(p||(t&&s.outside)){SetN2kPGN130310(m,weatherSid,N2kDoubleNA,s.outside?kelvin:N2kDoubleNA,pa);send_weather(m);}break;
+          case 1: if(t||rh||p){SetN2kPGN130311(m,weatherSid,ts,kelvin,hs,humid,pa);send_weather(m);}break;
+          case 2: if(t){SetN2kTemperature(m,weatherSid,0,ts,kelvin);send_weather(m);}break;
+          case 3: if(rh){SetN2kHumidity(m,weatherSid,0,hs,humid);send_weather(m);}break;
+          case 4: if(p){SetN2kPressure(m,weatherSid,0,N2kps_Atmospheric,pa);send_weather(m);}break;
+          case 5: if(t){SetN2kTemperatureExt(m,weatherSid,0,ts,kelvin);send_weather(m);}break;
+          case 6: if(std::isfinite(dp)){SetN2kTemperature(m,weatherSid,1,N2kts_DewPointTemperature,dp+273.15);send_weather(m);}break;
+          case 7: if(std::isfinite(dp)){SetN2kTemperatureExt(m,weatherSid,1,N2kts_DewPointTemperature,dp+273.15);send_weather(m);}break;
+        }
+    }
 }
 static void n2k_task(void* param) {''')
 s=replace(s,'        NMEA2000.ParseMessages();','        NMEA2000.ParseMessages();\n        sensor_tx_poll();')
@@ -145,7 +157,7 @@ s=replace(s,'NMEA2000.SetN2kCANMsgBufSize(8)','NMEA2000.SetN2kCANMsgBufSize(24)'
 s=replace(s,'    // Set product information (shows up when other devices query us)','    // Set product information (shows up when other devices query us)\n    const uint64_t chip=ESP.getEfuseMac();\n    char serial[20];snprintf(serial,sizeof serial,"%012llX",(unsigned long long)chip);')
 s=replace(s,'"00000001",','serial,')
 s=replace(s,'"Marine Display",','"MadiGtech Marine Instruments",')
-s=replace(s,'        "1.0.0",                 // Software version','        "0.31",                  // Software version')
+s=replace(s,'        "1.0.0",                 // Software version','        "0.32",                  // Software version')
 s=replace(s,'        1,                       // Unique number','        (uint32_t)((chip^(chip>>21)^(chip>>42))&0x1fffff), // hardware-derived unique number')
 s=replace(s,'    NMEA2000.SetMode(tNMEA2000::N2km_ListenOnly, 25);','    NMEA2000.SetMode(tNMEA2000::N2km_ListenAndNode, 25);\n    NMEA2000.ExtendTransmitMessages(sensorPGNs);')
 p.write_text(s,encoding='utf-8')

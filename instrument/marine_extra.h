@@ -122,7 +122,7 @@ void pollSensors(){
   lastImuPoll=millis();
   STBringup::poll(lastImuPoll);
  }
- uint32_t now=millis();if(envOK&&now-lastEnv>=1000){lastEnv=now;rawTemperature=env.readTemperature();temp=SensorTx::temperature(rawTemperature,temperatureOffsetTenths);humidity=env.readHumidity();pressure=env.readPressure()/100;envSeen=isfinite(temp)&&isfinite(humidity)&&isfinite(pressure)&&temp>=-40&&temp<=85&&humidity>=0&&humidity<=100&&pressure>=300&&pressure<=1100;if(envSeen)envStamp=now;}
+ uint32_t now=millis();if(envOK&&now-lastEnv>=1000){lastEnv=now;rawTemperature=env.readTemperature();temp=SensorTx::temperature(rawTemperature,temperatureOffsetTenths);humidity=env.readHumidity();pressure=env.readPressure()/100;envSeen=isfinite(temp)&&isfinite(humidity)&&isfinite(pressure)&&temp>=-40&&temp<=85&&humidity>=0&&humidity<=100&&pressure>=300&&pressure<=1100;envStamp=now;}
 }
 
 // Experimental magnetic heading for main display only; not a calibrated navigation source.
@@ -146,17 +146,18 @@ void loadSensorSettings(){
 }
 void updateSensorSnapshot(){
  uint32_t now=millis();SensorTx::Sample s={};s.enabled=sensorTxEnabled;s.outside=weatherOutside;
- s.heading=displayIMUHeading(now);s.headingAt=isfinite(s.heading)?STBringup::magStamp:0;s.attAt=imuSeen?imuStamp:0;s.rotAt=gyroSeen?gyroStamp:0;s.envAt=envSeen?envStamp:0;
+ s.heading=displayIMUHeading(now);s.headingAt=isfinite(s.heading)?STBringup::magStamp:0;s.attAt=imuSeen?imuStamp:0;s.rotAt=gyroSeen?gyroStamp:0;s.envAt=envStamp;
  s.pitch=pitch;s.heel=heel;s.rot=rot;s.temp=temp;s.rh=humidity;s.pressure=pressure;
  if(swing.phase!=CompassSwing::Idle){s.headingAt=s.attAt=s.rotAt=0;}
  portENTER_CRITICAL(&sensorMux);sensorSnapshot=s;portEXIT_CRITICAL(&sensorMux);
 }
-lv_obj_t *sensorPanel=nullptr,*sensorValue=nullptr,*sensorPreview=nullptr,*sensorSwitch=nullptr,*sensorSource=nullptr,*sensorStatus=nullptr;
+lv_obj_t *sensorPanel=nullptr,*sensorValue=nullptr,*sensorPreview=nullptr,*sensorSwitch=nullptr,*sensorSource=nullptr,*sensorStatus=nullptr,*weatherTxLabel=nullptr;
 int draftTemp=0;
 void refreshSensorSettings(){
  char b[64];snprintf(b,sizeof b,"OFFSET %+.1f C",draftTemp/10.0);lv_label_set_text(sensorValue,b);center(sensorValue,94);
- if(isfinite(rawTemperature)&&envSeen&&millis()-envStamp<5000)snprintf(b,sizeof b,"RAW %.1f / CORRECTED %.1f C",rawTemperature,SensorTx::temperature(rawTemperature,draftTemp));else strcpy(b,"NO FRESH LOCAL TEMPERATURE");
+ if(isfinite(rawTemperature)&&envStamp&&millis()-envStamp<5000)snprintf(b,sizeof b,"RAW %.1f / CORRECTED %.1f C",rawTemperature,SensorTx::temperature(rawTemperature,draftTemp));else strcpy(b,"NO FRESH LOCAL TEMPERATURE");
  lv_label_set_text(sensorPreview,b);center(sensorPreview,126);
+ uint32_t sent=0,failed=0;marine_weather_tx_stats(sent,failed);snprintf(b,sizeof b,"WEATHER TX: %lu OK / %lu FAIL",(unsigned long)sent,(unsigned long)failed);lv_label_set_text(weatherTxLabel,b);center(weatherTxLabel,360);
 }
 void adjustSensorTemp(lv_event_t* e){draftTemp=SensorTx::clampOffset(draftTemp+int(intptr_t(lv_event_get_user_data(e))));refreshSensorSettings();}
 void closeSensorSettings(lv_event_t*){lv_obj_add_flag(sensorPanel,LV_OBJ_FLAG_HIDDEN);}
@@ -176,7 +177,7 @@ void openSensorSettings(lv_event_t*){
   depthButton(sensorPanel,"-1.0",12,151,110,53,adjustSensorTemp,(void*)intptr_t(-10));depthButton(sensorPanel,"-0.1",128,151,110,53,adjustSensorTemp,(void*)intptr_t(-1));depthButton(sensorPanel,"+0.1",244,151,110,53,adjustSensorTemp,(void*)intptr_t(1));depthButton(sensorPanel,"+1.0",360,151,108,53,adjustSensorTemp,(void*)intptr_t(10));
   text(sensorPanel,"AIR SENSOR LOCATION",&inter_16,110,242);sensorSource=lv_dropdown_create(sensorPanel);lv_dropdown_set_options(sensorSource,"INSIDE\nOUTSIDE");lv_obj_set_size(sensorSource,190,43);lv_obj_set_pos(sensorSource,275,221);
   text(sensorPanel,"BROADCAST SENSOR DATA",&inter_16,150,300);sensorSwitch=lv_switch_create(sensorPanel);lv_obj_set_size(sensorSwitch,82,38);lv_obj_set_pos(sensorSwitch,372,281);
-  text(sensorPanel,"VERIFY COMPASS BEFORE ENABLING",&inter_16,240,337,0xffbb45);text(sensorPanel,"NO AUTOPILOT COMMANDS",&inter_16,240,360);
+  text(sensorPanel,"VERIFY COMPASS BEFORE ENABLING",&inter_16,240,337,0xffbb45);weatherTxLabel=text(sensorPanel,"WEATHER TX: 0 OK / 0 FAIL",&inter_16,240,360);
   sensorStatus=text(sensorPanel,"",&inter_16,240,385);
   depthButton(sensorPanel,"SAVE",12,411,220,55,saveSensorSettings);depthButton(sensorPanel,"BACK",248,411,220,55,closeSensorSettings);
  }
