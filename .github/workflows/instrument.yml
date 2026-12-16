@@ -1,12 +1,10 @@
-name: Build Marine Instruments V0.27 I2C test
+name: Build Marine Instruments V0.29 ST IMU test
 on:
   workflow_dispatch:
   push:
-    branches: [instruments-v027-i2c-recovery]
+    branches: [instruments-v029-st-imu]
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -48,12 +46,12 @@ jobs:
           Path('out/SHA256SUMS.txt').write_text(sha+'  instrument-full.bin\n')
           for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
               shutil.copyfile(Path('upstream')/n,Path('out')/n)
-          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.27 (experimental)','version':'0.27','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=027','offset':0}]}]},indent=2))
+          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.29 (experimental)','version':'0.29','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=029','offset':0}]}]},indent=2))
           print('Verified SHA256:',sha)
           PY
           git -C upstream rev-parse HEAD > out/upstream-commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: marine-instruments-v027-i2c-test
+          name: marine-instruments-v029-st-imu-test
           path: out/
           if-no-files-found: error
