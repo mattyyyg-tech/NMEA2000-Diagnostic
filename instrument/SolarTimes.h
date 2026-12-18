@@ -5,15 +5,36 @@
 // Offline; sea-level, unobstructed horizon; does not model terrain or weather.
 namespace Solar {
 constexpr double pi=3.14159265358979323846, r=pi/180.;
-constexpr uint32_t clockLimit=3600000, positionLimit=120000, offsetLimit=86400000;
+constexpr uint32_t clockLimit=3600000, positionLimit=120000;
 inline uint16_t u16(const uint8_t* b){return uint16_t(b[0])|(uint16_t(b[1])<<8);}
 inline uint32_t u32(const uint8_t* b){return uint32_t(b[0])|(uint32_t(b[1])<<8)|(uint32_t(b[2])<<16)|(uint32_t(b[3])<<24);}
 inline int64_t i64(const uint8_t* b){uint64_t v=0;for(int i=0;i<8;i++)v|=uint64_t(b[i])<<(8*i);return int64_t(v);}
 inline bool recent(uint32_t now,uint32_t at,uint32_t limit){return uint32_t(now-at)<limit;}
 inline bool coords(double lat,double lon){return std::isfinite(lat)&&std::isfinite(lon)&&fabs(lat)<=90&&fabs(lon)<=180;}
+inline bool leap(int y){return y%4==0&&(y%100!=0||y%400==0);}
+inline int yearOfDay(int day){int y=1970;while(day>=365+int(leap(y))){day-=365+int(leap(y));++y;}return y;}
+inline int yearStart(int y){int d=0;for(int i=1970;i<y;++i)d+=365+int(leap(i));return d;}
+inline int firstSunday(int y,int month){
+ const int m[]={0,31,59,90,120,151,181,212,243,273,304,334};
+ int day=yearStart(y)+m[month-1]+(month>2&&leap(y)?1:0);
+ return day+(7-(day+4)%7)%7; // 1970-01-01 was a Thursday
+}
+// Victoria: change at 02:00 AEST on first Sunday in October / April.
+// Both transitions occur at 16:00 UTC on the previous day.
+inline int melbourneClockZone(int64_t utcSeconds){
+ int y=yearOfDay(int((utcSeconds+36000)/86400));
+ int64_t end=int64_t(firstSunday(y,4))*86400-28800;
+ int64_t start=int64_t(firstSunday(y,10))*86400-28800;
+ return utcSeconds<end||utcSeconds>=start?660:600;
+}
+// Solar events near Melbourne occur after the overnight transition;
+// use the offset for the target calendar day's daytime.
+inline int melbourneEventZone(int day){
+ int y=yearOfDay(day);return day<firstSunday(y,4)||day>=firstSunday(y,10)?660:600;
+}
 struct Gps {
- uint16_t utcDays=0;uint32_t utcTicks=0,clockAt=0,offsetAt=0,positionAt=0;
- int offsetMinutes=0;bool clockSeen=false,offsetSeen=false,posSeen=false;
+ uint16_t utcDays=0;uint32_t utcTicks=0,clockAt=0,positionAt=0;
+ bool clockSeen=false,posSeen=false;
  double lat=NAN,lon=NAN;
  void setTime(uint16_t d,uint32_t t,uint32_t now){
   if(d>=10957&&d<65533&&t<864010000u){utcDays=d;utcTicks=t;clockAt=now;clockSeen=true;}
@@ -24,7 +45,6 @@ struct Gps {
   if(p==126992&&n>=8)setTime(u16(b+2),u32(b+4),now);
   else if(p==129033&&n>=8){
    setTime(u16(b),u32(b+2),now);
-   int o=int16_t(u16(b+6));if(o>=-720&&o<=840){offsetMinutes=o;offsetAt=now;offsetSeen=true;}
   }else if(p==129029&&n>=32){
    setTime(u16(b+1),u32(b+3),now);
    unsigned method=b[31]>>4;
@@ -32,13 +52,13 @@ struct Gps {
   }else if(p==129025&&n>=8)setPosition(double(int32_t(u32(b)))*1e-7,double(int32_t(u32(b+4)))*1e-7,now);
  }
  bool ready(uint32_t now)const{return clockSeen&&posSeen&&recent(now,clockAt,clockLimit)&&recent(now,positionAt,positionLimit);}
- int zone(uint32_t now)const{return offsetSeen&&recent(now,offsetAt,offsetLimit)?offsetMinutes:0;}
- int localDay(uint32_t now)const{
-  int64_t seconds=int64_t(utcDays)*86400+utcTicks/10000+uint32_t(now-clockAt)/1000+zone(now)*60;
-  return int(seconds/86400);
+ int64_t utcNow(uint32_t now)const{return int64_t(utcDays)*86400+utcTicks/10000+uint32_t(now-clockAt)/1000;}
+ int localDay(uint32_t now,int base=600,bool vicDst=true)const{
+  int64_t utc=utcNow(now);int adjust=vicDst&&base==600?melbourneClockZone(utc):base;
+  return int((utc+adjust*60)/86400);
  }
+ int zone(uint32_t now,int base=600,bool vicDst=true)const{return vicDst&&base==600?melbourneEventZone(localDay(now,base,vicDst)):base;}
 };
-inline bool leap(int y){return y%4==0&&(y%100!=0||y%400==0);}
 inline void solarTerms(double epochDay,double& eq,double& decl){
  int day=int(floor(epochDay)),year=1970,d=day;
  while(d>=365+int(leap(year))){d-=365+int(leap(year));++year;}

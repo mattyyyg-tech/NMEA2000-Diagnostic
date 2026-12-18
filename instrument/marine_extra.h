@@ -3,6 +3,9 @@
 Adafruit_BME280 env;
 int temperatureOffsetTenths=0;float rawTemperature=NAN;
 bool sensorTxEnabled=false,weatherOutside=false;
+// Weather display only: factory Melbourne standard UTC+10 with automatic DST.
+int timeZoneBase=600;bool timeZoneVicDst=true;
+void loadTimeZoneSettings(){Preferences p;if(p.begin("timeZone35",true)){uint32_t v=p.getUInt("config",0);p.end();int offset=int(v&2047)-720;if((v&0xffff0000u)==0x35000000u&&offset>=-720&&offset<=840&&offset%15==0){timeZoneBase=offset;timeZoneVicDst=offset==600&&(v&2048u);}}}
 portMUX_TYPE sensorMux=portMUX_INITIALIZER_UNLOCKED;
 SensorTx::Sample sensorSnapshot={};
 bool imuOK=false,envOK=false;float imuHeading=NAN,heel=NAN,pitch=NAN,rot=NAN,pressure=NAN,temp=NAN,humidity=NAN;
@@ -324,7 +327,7 @@ void renderSolar(uint32_t now,const Solar::Gps& gps){
   lv_label_set_text(solarRise,"--:--");lv_label_set_text(solarSet,"--:--");
   lv_label_set_text(solarZone,"GPS DATE / POSITION REQUIRED");
  }else{
-  int day=gps.localDay(now),zone=gps.zone(now);
+  int day=gps.localDay(now,timeZoneBase,timeZoneVicDst),zone=gps.zone(now,timeZoneBase,timeZoneVicDst);
   if(day!=lastDay||zone!=lastZone||!isfinite(lastLat)||fabs(gps.lat-lastLat)>.01||fabs(gps.lon-lastLon)>.01){
    events=Solar::calculate(day,gps.lat,gps.lon,zone);
    lastDay=day;lastZone=zone;lastLat=gps.lat;lastLon=gps.lon;
@@ -332,7 +335,7 @@ void renderSolar(uint32_t now,const Solar::Gps& gps){
   auto fmt=[](lv_obj_t* label,int minutes){char b[16];if(minutes>=0)snprintf(b,sizeof b,"%02d:%02d",minutes/60,minutes%60);else strcpy(b,"NONE");lv_label_set_text(label,b);};
   fmt(solarRise,events.rise);fmt(solarSet,events.set);
   char b[48];bool held=uint32_t(now-gps.positionAt)>=5000||uint32_t(now-gps.clockAt)>=5000;
-  if(zone==0)snprintf(b,sizeof b,"TODAY · UTC%s",held?" / GPS HELD":"");
+  if(timeZoneVicDst&&timeZoneBase==600)snprintf(b,sizeof b,"TODAY · %s (UTC+%d)%s",zone==660?"AEDT":"AEST",zone/60,held?" / GPS HELD":"");
   else snprintf(b,sizeof b,"TODAY · UTC%c%02d:%02d%s",zone<0?'-':'+',abs(zone)/60,abs(zone)%60,held?" / GPS HELD":"");
   lv_label_set_text(solarZone,b);
  }

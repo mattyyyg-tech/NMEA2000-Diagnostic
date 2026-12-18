@@ -701,7 +701,7 @@ void instrument_begin(){
  marine_ais_allocate();buildSpeedDepth();loadPolar();buildPolar();buildExtras();buildV013();buildFourMetrics();
  for(auto p:pages)bubble(p);
  buildControls();buildDepthPanel();buildWardrobe();aisBuildList();
- loadCompassAlignment();loadSensorSettings();lv_scr_load(pages[6]);gatewayBoot();enable_nmea2000();if(!gatewayClient())initSensors();
+ loadCompassAlignment();loadSensorSettings();loadTimeZoneSettings();lv_scr_load(pages[6]);gatewayBoot();enable_nmea2000();if(!gatewayClient())initSensors();
 }
 void instrument_poll(){
  gatewayPoll();if(!gatewayClient()){pollSensors();updateSensorSnapshot();}ais_display_poll();

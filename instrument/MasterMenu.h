@@ -43,6 +43,52 @@ void openImuMenu(lv_event_t*){
  auto mount=DisplayBuffer::mounting(mountYaw);lv_dropdown_set_selected(mountUpChoice,DisplayBuffer::axisIndex(mount.up));lv_dropdown_set_selected(mountRightChoice,DisplayBuffer::axisIndex(DisplayBuffer::cross(mount.forward,mount.up)));lv_label_set_text(mountStatus,gatewayClient()?"SET ON WIRED MASTER":"CHECK LEVEL / HEADING AFTER CHANGE");center(mountStatus,230);
  hide(imuMenu,false);lv_obj_move_foreground(imuMenu);
 }
+// Fixed offsets are independent of GPS source; Victorian DST applies only to UTC+10.
+lv_obj_t *timePanel=nullptr,*timeZoneValue=nullptr,*timeZoneSwitch=nullptr,*timeStatus=nullptr;
+int draftZone=600;bool draftVicDst=true;
+void updateZonePanel(){
+ char b[32];snprintf(b,sizeof b,"UTC%c%02d:%02d",draftZone<0?'-':'+',abs(draftZone)/60,abs(draftZone)%60);
+ lv_label_set_text(timeZoneValue,b);center(timeZoneValue,106);
+ if(draftZone==600)lv_obj_clear_state(timeZoneSwitch,LV_STATE_DISABLED);else lv_obj_add_state(timeZoneSwitch,LV_STATE_DISABLED);
+ if(draftVicDst&&draftZone==600)lv_obj_add_state(timeZoneSwitch,LV_STATE_CHECKED);else lv_obj_clear_state(timeZoneSwitch,LV_STATE_CHECKED);
+}
+void adjustZone(lv_event_t* e){
+ draftZone+=int(intptr_t(lv_event_get_user_data(e)));if(draftZone<-720)draftZone=-720;if(draftZone>840)draftZone=840;
+ if(draftZone!=600)draftVicDst=false;
+ updateZonePanel();lv_label_set_text(timeStatus,"");
+}
+void toggleZoneDst(lv_event_t*){draftVicDst=draftZone==600&&lv_obj_has_state(timeZoneSwitch,LV_STATE_CHECKED);}
+void defaultZone(lv_event_t*){draftZone=600;draftVicDst=true;updateZonePanel();lv_label_set_text(timeStatus,"DEFAULT READY TO SAVE");center(timeStatus,371);}
+void closeZone(lv_event_t*){hide(timePanel,true);}
+void saveZone(lv_event_t*){
+ uint32_t v=0x35000000u|uint32_t(draftZone+720)|((draftVicDst&&draftZone==600)?2048u:0u);
+ Preferences p;bool ok=false;if(p.begin("timeZone35",false)){ok=p.putUInt("config",v)==sizeof(uint32_t);p.end();}
+ if(ok){timeZoneBase=draftZone;timeZoneVicDst=draftZone==600&&draftVicDst;}
+ lv_label_set_text(timeStatus,ok?"TIME ZONE SAVED":"SAVE FAILED");center(timeStatus,371);
+}
+void openZone(lv_event_t*){
+ if(!timePanel){
+  timePanel=lv_obj_create(lv_layer_top());lv_obj_set_size(timePanel,480,480);lv_obj_set_pos(timePanel,0,0);
+  lv_obj_clear_flag(timePanel,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_set_style_pad_all(timePanel,0,0);lv_obj_set_style_radius(timePanel,0,0);lv_obj_set_style_border_width(timePanel,0,0);
+  lv_obj_set_style_bg_color(timePanel,lv_color_hex(AndroidPalette::settings),0);lv_obj_set_style_bg_opa(timePanel,LV_OPA_COVER,0);
+  text(timePanel,"TIME ZONE",&inter_24,240,28);
+  text(timePanel,"STANDARD UTC OFFSET",&inter_16,240,65);
+  timeZoneValue=text(timePanel,"UTC+10:00",&inter_48,240,106);
+  depthButton(timePanel,"-1 H",12,148,110,52,adjustZone,(void*)intptr_t(-60));
+  depthButton(timePanel,"-15 M",128,148,110,52,adjustZone,(void*)intptr_t(-15));
+  depthButton(timePanel,"+15 M",244,148,110,52,adjustZone,(void*)intptr_t(15));
+  depthButton(timePanel,"+1 H",360,148,108,52,adjustZone,(void*)intptr_t(60));
+  text(timePanel,"VICTORIA DAYLIGHT SAVING",&inter_16,165,242);
+  timeZoneSwitch=lv_switch_create(timePanel);lv_obj_set_size(timeZoneSwitch,82,38);lv_obj_set_pos(timeZoneSwitch,372,222);
+  lv_obj_add_event_cb(timeZoneSwitch,toggleZoneDst,LV_EVENT_VALUE_CHANGED,nullptr);
+  text(timePanel,"UTC+10 only; other zones use fixed offsets.",&inter_16,240,275);
+  depthButton(timePanel,"RESET TO MELBOURNE",20,300,440,52,defaultZone);
+  timeStatus=text(timePanel,"",&inter_16,240,371,0xffbb45);
+  depthButton(timePanel,"SAVE",12,411,220,55,saveZone);depthButton(timePanel,"BACK",248,411,220,55,closeZone);
+ }
+ draftZone=timeZoneBase;draftVicDst=timeZoneVicDst;updateZonePanel();lv_label_set_text(timeStatus,"");hide(timePanel,false);lv_obj_move_foreground(timePanel);
+}
 void menuTile(const char* icon,const char* label,int x,int y,lv_event_cb_t cb){
  auto b=lv_btn_create(masterMenu);lv_obj_set_size(b,220,104);lv_obj_set_pos(b,x,y);lv_obj_set_style_bg_color(b,lv_color_hex(0x263c50),0);
  auto i=lv_label_create(b);lv_label_set_text(i,icon);lv_obj_align(i,LV_ALIGN_TOP_MID,0,9);
@@ -64,7 +110,8 @@ void openMaster(lv_event_t*){
   menuTile(LV_SYMBOL_EDIT,"SAILS / POLARS",248,272,openWardrobe);
   auto diag=depthButton(masterMenu,"DIAGNOSTICS",12,383,148,48,showDiagnostics);lv_obj_set_style_text_font(lv_obj_get_child(diag,0),&inter_16,0);
   depthButton(masterMenu,"SYSTEM",166,383,148,48,showPerformance);
-  depthButton(masterMenu,"RETURN",320,383,148,48,closeMaster);
+  auto zone=depthButton(masterMenu,"TIME ZONE",320,383,148,48,openZone);lv_obj_set_style_text_font(lv_obj_get_child(zone,0),&inter_16,0);
+  auto ret=depthButton(masterMenu,"RETURN",12,437,456,35,closeMaster);lv_obj_set_style_text_font(lv_obj_get_child(ret,0),&inter_16,0);
  }
  hide(masterMenu,false);lv_obj_move_foreground(masterMenu);
 }
@@ -77,6 +124,6 @@ void updateHoldNotice(){
  hide(holdNotice,!eligible||!relevant||(masterMenu&&!lv_obj_has_flag(masterMenu,LV_OBJ_FLAG_HIDDEN))||
   (controls&&!lv_obj_has_flag(controls,LV_OBJ_FLAG_HIDDEN))||(depthPanel&&!lv_obj_has_flag(depthPanel,LV_OBJ_FLAG_HIDDEN))||
   (imuMenu&&!lv_obj_has_flag(imuMenu,LV_OBJ_FLAG_HIDDEN))||(alignPanel&&!lv_obj_has_flag(alignPanel,LV_OBJ_FLAG_HIDDEN))||
-  (sensorPanel&&!lv_obj_has_flag(sensorPanel,LV_OBJ_FLAG_HIDDEN))||gwPanel||(wardrobe&&!lv_obj_has_flag(wardrobe,LV_OBJ_FLAG_HIDDEN)));
+  (sensorPanel&&!lv_obj_has_flag(sensorPanel,LV_OBJ_FLAG_HIDDEN))||(timePanel&&!lv_obj_has_flag(timePanel,LV_OBJ_FLAG_HIDDEN))||gwPanel||(wardrobe&&!lv_obj_has_flag(wardrobe,LV_OBJ_FLAG_HIDDEN)));
  if(!lv_obj_has_flag(holdNotice,LV_OBJ_FLAG_HIDDEN)){lv_obj_move_foreground(holdNotice);center(holdNotice,9);}
 }
