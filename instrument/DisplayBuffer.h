@@ -40,4 +40,16 @@ inline Mount mounting(unsigned i){
  {{0,0,1},{-1,0,0}},{{0,0,-1},{-1,0,0}},{{0,1,0},{-1,0,0}},{{0,-1,0},{-1,0,0}}};
  return m[i<24?i:0];
 }
+inline Axis cross(Axis a,Axis b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+inline bool equal(Axis a,Axis b){return a.x==b.x&&a.y==b.y&&a.z==b.z;}
+inline Axis axis(unsigned i){static const Axis a[]={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};return a[i<6?i:0];}
+inline unsigned axisIndex(Axis a){for(unsigned i=0;i<6;i++)if(equal(a,axis(i)))return i;return 6;}
+inline int mountFromUpRight(unsigned up,unsigned right){
+ if(up>=6||right>=6)return -1;
+ for(unsigned i=0;i<24;i++){
+  auto m=mounting(i);
+  if(equal(m.up,axis(up))&&equal(cross(m.forward,m.up),axis(right)))return int(i);
+ }
+ return -1;
+}
 }

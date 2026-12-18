@@ -1,5 +1,5 @@
 // Central setup, existing panels remain authoritative for saving settings.
-lv_obj_t *masterMenu=nullptr,*imuMenu=nullptr,*mountChoice=nullptr,*mountStatus=nullptr,*holdNotice=nullptr;
+lv_obj_t *masterMenu=nullptr,*imuMenu=nullptr,*mountUpChoice=nullptr,*mountRightChoice=nullptr,*mountStatus=nullptr,*holdNotice=nullptr;
 void closeMaster(lv_event_t*){hide(masterMenu,true);}
 void closeImuMenu(lv_event_t*){hide(imuMenu,true);}
 void showDisplayMenu(lv_event_t*){hide(controls,false);lv_obj_move_foreground(controls);}
@@ -7,9 +7,9 @@ void showDiagnostics(lv_event_t*){closeMaster(nullptr);lv_scr_load(pages[8]);}
 void showPerformance(lv_event_t*){closeMaster(nullptr);lv_scr_load(pages[9]);}
 void saveMount(lv_event_t*){
  if(gatewayClient()){lv_label_set_text(mountStatus,"SET ORIENTATION ON MASTER");return;}
- const unsigned m=lv_dropdown_get_selected(mountChoice);
- if(m>=24)return;
- if(m==unsigned(mountYaw)){lv_label_set_text(mountStatus,"ORIENTATION ALREADY SAVED");return;}
+ const int m=DisplayBuffer::mountFromUpRight(lv_dropdown_get_selected(mountUpChoice),lv_dropdown_get_selected(mountRightChoice));
+ if(m<0){lv_label_set_text(mountStatus,"UP AND STARBOARD MUST BE DIFFERENT AXES");center(mountStatus,230);return;}
+ if(m==mountYaw){lv_label_set_text(mountStatus,"ORIENTATION ALREADY SAVED");return;}
  Preferences p;bool ok=false;
  if(p.begin("v013display",false)){ok=p.putUChar("mount34",m)==1;p.end();}
  if(!ok){lv_label_set_text(mountStatus,"SAVE FAILED");return;}
@@ -18,7 +18,7 @@ void saveMount(lv_event_t*){
  if(p.begin("stcompass",false)){p.putUInt("align",0);p.end();}
  imuSeen=gyroSeen=false;STBringup::gravityValid=false;
  displayHeel=NAN;updateSensorSnapshot();
- lv_label_set_text(mountStatus,"SAVED - REALIGN COMPASS");
+ lv_label_set_text(mountStatus,"SAVED - REALIGN COMPASS");center(mountStatus,230);
 }
 void openImuMenu(lv_event_t*){
  if(!imuMenu){
@@ -27,17 +27,20 @@ void openImuMenu(lv_event_t*){
   lv_obj_set_style_pad_all(imuMenu,0,0);lv_obj_set_style_radius(imuMenu,0,0);lv_obj_set_style_border_width(imuMenu,0,0);
   lv_obj_set_style_bg_color(imuMenu,lv_color_hex(AndroidPalette::settings),0);lv_obj_set_style_bg_opa(imuMenu,LV_OPA_COVER,0);
   text(imuMenu,"IMU / COMPASS",&inter_24,240,30);
-  text(imuMenu,"SELECT BOARD AXIS POINTING BOW / UP",&inter_16,240,70);
-  mountChoice=lv_dropdown_create(imuMenu);
-  lv_dropdown_set_options(mountChoice,"+Y bow / +Z up (flat)\n+X bow / +Z up (flat)\n-Y bow / +Z up (flat)\n-X bow / +Z up (flat)\n+Z bow / +Y up (vertical)\n-Z bow / +Y up (vertical)\n+Z bow / -Y up (vertical)\n-Z bow / -Y up (vertical)\n+Y bow / -Z up\n+X bow / -Z up\n-Y bow / -Z up\n-X bow / -Z up\n+X bow / +Y up\n-X bow / +Y up\n+X bow / -Y up\n-X bow / -Y up\n+Z bow / +X up\n-Z bow / +X up\n+Y bow / +X up\n-Y bow / +X up\n+Z bow / -X up\n-Z bow / -X up\n+Y bow / -X up\n-Y bow / -X up");
-  lv_obj_set_size(mountChoice,440,55);lv_obj_set_pos(mountChoice,20,93);lv_dropdown_set_dir(mountChoice,LV_DIR_BOTTOM);
-  text(imuMenu,"Use board axis marks. +Z = component side.",&inter_16,240,174);
-  mountStatus=text(imuMenu,"",&inter_16,240,202,0xffbb45);
-  depthButton(imuMenu,"SAVE ORIENTATION",20,224,440,60,saveMount);
-  depthButton(imuMenu,"COMPASS ALIGNMENT",20,297,440,65,openAlign);
+  text(imuMenu,"AXIS POINTING UP",&inter_16,105,79);
+  mountUpChoice=lv_dropdown_create(imuMenu);lv_dropdown_set_options(mountUpChoice,"+X\n-X\n+Y\n-Y\n+Z\n-Z");
+  lv_obj_set_size(mountUpChoice,200,52);lv_obj_set_pos(mountUpChoice,254,53);
+  text(imuMenu,"AXIS POINTING STARBOARD",&inter_16,125,145);
+  mountRightChoice=lv_dropdown_create(imuMenu);lv_dropdown_set_options(mountRightChoice,"+X\n-X\n+Y\n-Y\n+Z\n-Z");
+  lv_obj_set_size(mountRightChoice,200,52);lv_obj_set_pos(mountRightChoice,254,119);
+  text(imuMenu,"Starboard = right when facing the bow.",&inter_16,240,185);
+  text(imuMenu,"Use printed board axis marks (+ / -).",&inter_16,240,205);
+  mountStatus=text(imuMenu,"",&inter_16,240,230,0xffbb45);
+  depthButton(imuMenu,"SAVE ORIENTATION",20,251,440,58,saveMount);
+  depthButton(imuMenu,"COMPASS ALIGNMENT",20,320,440,65,openAlign);
   depthButton(imuMenu,"BACK TO SETUP",20,399,440,60,closeImuMenu);
  }
- lv_dropdown_set_selected(mountChoice,mountYaw);lv_label_set_text(mountStatus,gatewayClient()?"SET ON WIRED MASTER":"CHECK LEVEL / HEADING AFTER CHANGE");
+ auto mount=DisplayBuffer::mounting(mountYaw);lv_dropdown_set_selected(mountUpChoice,DisplayBuffer::axisIndex(mount.up));lv_dropdown_set_selected(mountRightChoice,DisplayBuffer::axisIndex(DisplayBuffer::cross(mount.forward,mount.up)));lv_label_set_text(mountStatus,gatewayClient()?"SET ON WIRED MASTER":"CHECK LEVEL / HEADING AFTER CHANGE");center(mountStatus,230);
  hide(imuMenu,false);lv_obj_move_foreground(imuMenu);
 }
 void menuTile(const char* icon,const char* label,int x,int y,lv_event_cb_t cb){
