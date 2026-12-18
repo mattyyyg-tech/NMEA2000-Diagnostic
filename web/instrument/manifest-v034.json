@@ -1,0 +1,16 @@
+{
+  "name": "Marine Instruments V0.34 (buffered display and master setup)",
+  "version": "0.34",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "instrument-v0.34-f5a88afbd98f.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

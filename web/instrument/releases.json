@@ -1,6 +1,15 @@
 {
-  "latest": "0.33",
+  "latest": "0.34",
   "releases": [
+    {
+      "version": "0.34",
+      "description": "Buffered data across instrument screens, smoother circular heading and waypoint display, swipe-down master setup, compass calibration and selectable up/starboard IMU axes. Experimental; verify before use as a navigation source.",
+      "manifest": "manifest-v034.json",
+      "binary": "instrument-v0.34-f5a88afbd98f.bin",
+      "sha256": "f5a88afbd98fa96a130b9211061102fe6fbeb8a407e5c4d6600d3a1273ddaeb2",
+      "size": 2867760,
+      "checksum": "SHA256-v034.txt"
+    },
     {
       "version": "0.33",
       "description": "Receive and display network weather PGNs, local-first fallback, source indication and weather TX diagnostics. Retains temperature correction and heading. Experimental; verify before use as navigation source.",
@@ -36,15 +45,6 @@
       "sha256": "b651f9fe95b6a216ae133ba796d56727369bfe7205ce54eaeae93403d30afc2a",
       "size": 2850176,
       "checksum": "SHA256-v030.txt"
-    },
-    {
-      "version": "0.29",
-      "description": "Experimental ST LSM6DSOX + LIS3MDL bring-up: attitude fusion, raw magnetic data and saved manual compass alignment preview. Local magnetic heading is not enabled for navigation or steering; physical testing required.",
-      "manifest": "manifest-v029.json",
-      "binary": "instrument-v0.29-89af246b88dd.bin",
-      "sha256": "89af246b88dddb53d21f03335da1c17eab01d2e85b0a5fb5aea398075a586e31",
-      "size": 2849824,
-      "checksum": "SHA256-v029.txt"
     }
   ]
 }
