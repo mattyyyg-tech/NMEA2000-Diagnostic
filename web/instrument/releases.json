@@ -1,6 +1,15 @@
 {
-  "latest": "0.37",
+  "latest": "0.38",
   "releases": [
+    {
+      "version": "0.38",
+      "description": "Aligned local heading enables estimated polar VMG arrows; consistent quadrant heading, steadier source-specific warnings and depth-source isolation, default +Y up and +X starboard, NMEA roll reception and attitude transmit diagnostics. Preserves V0.37 weather and saved offsets. Experimental; bench-test before navigation use.",
+      "manifest": "manifest-v038.json",
+      "binary": "instrument-v0.38-89b7761991b6.bin",
+      "sha256": "89b7761991b6b20fabcce71fb26c9c9601737afdc9e7e054098e710858b3af0f",
+      "size": 2883456,
+      "checksum": "SHA256-v038.txt"
+    },
     {
       "version": "0.37",
       "description": "Preserves V0.36 weather, timezone and calibration presets. Corrects loss of compass heading when a chartplotter waypoint uses an unmatched heading reference; displays the waypoint bearing separately if conversion is unavailable. Experimental; bench-test before navigation use.",
@@ -36,15 +45,6 @@
       "sha256": "f5a88afbd98fa96a130b9211061102fe6fbeb8a407e5c4d6600d3a1273ddaeb2",
       "size": 2867760,
       "checksum": "SHA256-v034.txt"
-    },
-    {
-      "version": "0.33",
-      "description": "Receive and display network weather PGNs, local-first fallback, source indication and weather TX diagnostics. Retains temperature correction and heading. Experimental; verify before use as navigation source.",
-      "manifest": "manifest-v033.json",
-      "binary": "instrument-v0.33-7b32dced2d89.bin",
-      "sha256": "7b32dced2d898ee60e801bb7d94435e6c5a0f49d73b1433db70780155e7ba5f2",
-      "size": 2858880,
-      "checksum": "SHA256-v033.txt"
     }
   ]
 }

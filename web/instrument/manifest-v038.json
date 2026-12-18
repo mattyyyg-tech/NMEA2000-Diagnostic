@@ -1,0 +1,16 @@
+{
+  "name": "Marine Instruments V0.38 (local VMG, heading, depth and attitude)",
+  "version": "0.38",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "instrument-v0.38-89b7761991b6.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}
