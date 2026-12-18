@@ -16,7 +16,7 @@ for name in ('apples_polar.h','android_palette.h'):
     shutil.copy2(Path(__file__).with_name(name),src/name)
 p=src/'nmea2000_config.cpp'
 s=p.read_text(encoding='utf-8-sig')
-s=replace(s,'static void handle_n2k_msg(const tN2kMsg& msg) {\n    n2k_msg_count++;','extern void instrument_receive(uint32_t p,const uint8_t* b,int len);\nstatic void handle_n2k_msg(const tN2kMsg& msg) {\n    instrument_receive(msg.PGN,msg.Data,msg.DataLen);\n    n2k_msg_count++;')
+s=replace(s,'static void handle_n2k_msg(const tN2kMsg& msg) {\n    n2k_msg_count++;','extern void instrument_receive(uint32_t p,const uint8_t* b,int len,uint8_t source);\nstatic void handle_n2k_msg(const tN2kMsg& msg) {\n    instrument_receive(msg.PGN,msg.Data,msg.DataLen,msg.Source);\n    n2k_msg_count++;')
 # Disable persisted WiFi gateway and use the wired CAN listener.
 s=replace(s,'if (n2k_gw_enabled()) {','if (false) {')
 s=replace(s,'SetN2kCANReceiveFrameBufSize(100)','SetN2kCANReceiveFrameBufSize(512)')
@@ -50,8 +50,8 @@ p.write_text(s)
 shutil.copy2(Path(__file__).with_name('marine_gateway.h'),src/'marine_gateway.h')
 p=src/'nmea2000_config.cpp'
 s=p.read_text(encoding='utf-8')
-s=replace(s,'extern void instrument_receive(uint32_t p,const uint8_t* b,int len);','extern void instrument_receive(uint32_t p,const uint8_t* b,int len);\nextern bool marine_wifi_client();\nextern void marine_wifi_forward(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const uint8_t* b,int len);')
-s=replace(s,'static void handle_n2k_msg(const tN2kMsg& msg) {\n    instrument_receive(msg.PGN,msg.Data,msg.DataLen);','static void handle_n2k_msg(const tN2kMsg& msg) {\n    if(!marine_wifi_client()) marine_wifi_forward(msg.PGN,msg.Source,msg.Destination,msg.Priority,msg.Data,msg.DataLen);\n    instrument_receive(msg.PGN,msg.Data,msg.DataLen);')
+s=replace(s,'extern void instrument_receive(uint32_t p,const uint8_t* b,int len,uint8_t source);','extern void instrument_receive(uint32_t p,const uint8_t* b,int len,uint8_t source);\nextern bool marine_wifi_client();\nextern void marine_wifi_forward(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const uint8_t* b,int len);')
+s=replace(s,'static void handle_n2k_msg(const tN2kMsg& msg) {\n    instrument_receive(msg.PGN,msg.Data,msg.DataLen,msg.Source);','static void handle_n2k_msg(const tN2kMsg& msg) {\n    if(!marine_wifi_client()) marine_wifi_forward(msg.PGN,msg.Source,msg.Destination,msg.Priority,msg.Data,msg.DataLen);\n    instrument_receive(msg.PGN,msg.Data,msg.DataLen,msg.Source);')
 s=replace(s,'    init_sensor_mutex();\n\n    // WiFi gateway selected','    init_sensor_mutex();\n    if(marine_wifi_client()){n2k_running=true;return;} // WiFi receiver, no CAN driver.\n\n    // WiFi gateway selected')
 s+='\nvoid marine_wifi_decode(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const uint8_t* b,int len){if(!marine_wifi_client()||len<1||len>223)return;tN2kMsg msg;msg.SetPGN(p);msg.Source=src;msg.Destination=dst;msg.Priority=pri;msg.DataLen=len;memcpy(msg.Data,b,len);handle_n2k_msg(msg);}\n'
 p.write_text(s,encoding='utf-8')
@@ -157,7 +157,7 @@ s=replace(s,'NMEA2000.SetN2kCANMsgBufSize(8)','NMEA2000.SetN2kCANMsgBufSize(24)'
 s=replace(s,'    // Set product information (shows up when other devices query us)','    // Set product information (shows up when other devices query us)\n    const uint64_t chip=ESP.getEfuseMac();\n    char serial[20];snprintf(serial,sizeof serial,"%012llX",(unsigned long long)chip);')
 s=replace(s,'"00000001",','serial,')
 s=replace(s,'"Marine Display",','"MadiGtech Marine Instruments",')
-s=replace(s,'        "1.0.0",                 // Software version','        "0.34",                  // Software version')
+s=replace(s,'        "1.0.0",                 // Software version','        "0.35",                  // Software version')
 s=replace(s,'        1,                       // Unique number','        (uint32_t)((chip^(chip>>21)^(chip>>42))&0x1fffff), // hardware-derived unique number')
 s=replace(s,'    NMEA2000.SetMode(tNMEA2000::N2km_ListenOnly, 25);','    NMEA2000.SetMode(tNMEA2000::N2km_ListenAndNode, 25);\n    NMEA2000.ExtendTransmitMessages(sensorPGNs);')
 p.write_text(s,encoding='utf-8')
@@ -169,3 +169,5 @@ s=replace(s,'public:','public:\n    bool SensorReadyToSend() const { return IsRe
 p.write_text(s,encoding='utf-8')
 
 shutil.copy2(Path(__file__).with_name("WeatherRx.h"),src/"WeatherRx.h")
+
+shutil.copy2(Path(__file__).with_name("SolarTimes.h"),src/"SolarTimes.h")

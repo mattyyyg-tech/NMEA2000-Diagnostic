@@ -16,4 +16,32 @@ int main(){
  p[14]=p[15]=255;p[20]=1;p[21]=p[22]=p[23]=0;for(int i=24;i<32;i++)p[i]=0;
  w=decode129284(p,34);assert(w.valid&&std::isnan(w.bearing)&&w.lat==0&&w.lon==0);
  assert(!decode129284(p,30).valid);
+
+ // Regression: a valid bearing must survive invalid/coordinate-only frames
+ // without borrowing from another waypoint, and must honour cancellation.
+ WaypointDisplayCache cache;
+ WaypointFields valid={90,NAN,NAN,0,17,true};
+ cache.accept(valid,10,1000);
+ auto a=cache.view(2000,NAN,NAN);assert(a.active&&!a.held&&a.bearing==90);
+ cache.accept({NAN,0,1,0,17,true},10,2000);
+ a=cache.view(7000,NAN,NAN);assert(a.active&&a.held&&a.bearing==90);
+ a=cache.view(3000,0,0);assert(a.active&&!a.held&&a.bearing==90);
+ cache.terminate(11);assert(cache.active(3000));
+ cache.accept({40,NAN,NAN,0,99,true},11,3000);assert(cache.view(3000,NAN,NAN).bearing==90);
+ cache.accept({NAN,NAN,NAN,0,18,false},10,8000);assert(!cache.active(8000));
+ cache.accept({25,NAN,NAN,1,18,true},10,9000);
+ assert(cache.active(128999));assert(!cache.active(129000));
+ cache.terminate(10);assert(!cache.active(9100));
+ cache.accept({NAN,0,1,0,22,true},10,10000);
+ a=cache.view(10001,0,0);assert(a.active&&!a.held&&fabs(a.bearing-90)<.01);
+ auto choice=chooseWaypointRose(55,NAN,90,NAN,NAN,55,true);
+ assert(!choice.mode.headingUp&&choice.mode.ref==0&&!choice.local&&waypointAngle(choice.mode,90,NAN,NAN)==90);
+ choice=chooseWaypointRose(55,60,90,NAN,NAN,55,true);
+ assert(choice.mode.headingUp&&choice.mode.ref==0&&waypointAngle(choice.mode,90,NAN,NAN)==30);
+ choice=chooseWaypointRose(55,NAN,90,NAN,10,55,true);
+ assert(choice.local&&choice.mode.ref==1&&waypointAngle(choice.mode,90,NAN,10)==25);
+ choice=chooseWaypointRose(NAN,NAN,90,NAN,NAN,55,false);
+ assert(!choice.mode.headingUp&&!choice.local&&choice.mode.ref==0);
+ choice=chooseWaypointRose(NAN,NAN,NAN,75,NAN,55,false);
+ assert(!choice.mode.headingUp&&!choice.local&&choice.mode.ref==1);
 }

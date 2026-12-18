@@ -40,3 +40,59 @@ inline WaypointFields decode129284(const uint8_t* b,int n){
  w.valid=std::isfinite(w.bearing)||(w.id<0xfffffffdU&&std::isfinite(w.lat)&&std::isfinite(w.lon));
  return w;
 }
+
+/* Display-only waypoint cache: independent bearing/coordinate freshness.
+   Navigation termination and destination changes invalidate the old target. */
+struct WaypointView {float bearing;uint8_t ref;bool active,held;};
+struct WaypointDisplayCache {
+ static constexpr uint32_t freshMs=5000,holdMs=120000;
+ uint8_t source=255,ref=255;
+ uint32_t id=0xffffffffu,generation=0,bearingAt=0,positionAt=0;
+ float bearing=NAN,lat=NAN,lon=NAN;
+ static bool recent(uint32_t now,uint32_t at,uint32_t limit){return uint32_t(now-at)<limit;}
+ bool hasBearing(uint32_t now,uint32_t limit)const{return std::isfinite(bearing)&&ref<=1&&recent(now,bearingAt,limit);}
+ bool hasPosition(uint32_t now,uint32_t limit)const{return std::isfinite(lat)&&std::isfinite(lon)&&recent(now,positionAt,limit);}
+ bool active(uint32_t now)const{return hasBearing(now,holdMs)||hasPosition(now,holdMs);}
+ void clear(){++generation;source=ref=255;id=0xffffffffu;bearing=lat=lon=NAN;bearingAt=positionAt=0;}
+ void accept(WaypointFields w,uint8_t src,uint32_t now){
+  bool known=w.id<0xfffffffdU,coords=std::isfinite(w.lat)&&std::isfinite(w.lon);
+  bool direct=std::isfinite(w.bearing)&&w.ref<=1;
+  // Ignore other talkers while the selected route still has usable data.
+  if(source!=255&&src!=source&&active(now))return;
+  if(!w.valid&&!known)return;
+  if(source!=src||!active(now)||(known&&id!=0xffffffffu&&w.id!=id)||
+    (coords&&hasPosition(now,holdMs)&&(w.lat!=lat||w.lon!=lon))){
+   clear();source=src;
+  }
+  if(known)id=w.id;
+  if(direct){bearing=w.bearing;ref=w.ref;bearingAt=now;}
+  if(coords&&w.valid){lat=w.lat;lon=w.lon;positionAt=now;}
+ }
+ void terminate(uint8_t src){if(src==source)clear();}
+ WaypointView view(uint32_t now,float ownLat,float ownLon,bool ownHeld=false)const{
+  if(hasBearing(now,freshMs))return {bearing,ref,true,false};
+  if(hasPosition(now,holdMs)){
+   float b=geoBearing(ownLat,ownLon,lat,lon);
+   if(std::isfinite(b))return {b,0,true,ownHeld||!hasPosition(now,freshMs)};
+  }
+  if(hasBearing(now,holdMs))return {bearing,ref,true,true};
+  return {NAN,255,active(now),false};
+ }
+};
+struct WaypointRoseChoice {RoseMode mode;bool local;};
+inline WaypointRoseChoice chooseWaypointRose(float mag,float trueH,float bt,float bm,float variation,float local,bool aligned){
+ const bool target=std::isfinite(bt)||std::isfinite(bm);
+ if(!target){
+  if(std::isfinite(local))return {{true,1,roseWrap(local)},true};
+  return {chooseRose(mag,trueH,bt,bm,variation),false};
+ }
+ // Prefer a calibrated local or network heading only when its frame matches the target.
+ if(aligned&&std::isfinite(local)&&std::isfinite(waypointAngle({true,1,local},bt,bm,variation)))
+  return {{true,1,roseWrap(local)},true};
+ if(std::isfinite(mag)&&std::isfinite(waypointAngle({true,1,mag},bt,bm,variation)))
+  return {{true,1,roseWrap(mag)},false};
+ if(std::isfinite(trueH)&&std::isfinite(waypointAngle({true,0,trueH},bt,bm,variation)))
+  return {{true,0,roseWrap(trueH)},false};
+ // Do not plot a true bearing on a magnetic heading or use unaligned IMU heading.
+ return {{false,uint8_t(std::isfinite(bt)||std::isfinite(variation)?0:1),0},false};
+}

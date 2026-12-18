@@ -90,12 +90,11 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
  if(wp){
   if(n.waypoint.b==0)bt=n.waypoint.a;else if(n.waypoint.b==1)bm=n.waypoint.a;
   if(!isfinite(bt)&&isfinite(bm)&&isfinite(v))bt=convertBearing(bm,1,0,v);
-  if(!isfinite(bt)&&fresh(n.position,now))bt=geoBearing(n.position.a,n.position.b,n.waypointLat,n.waypointLon);
+  // The display cache already resolves GPS-coordinate fallback with its own freshness.
  }
- // Prefer an available same-reference heading if converting the waypoint would require missing variation.
- auto mode=(wp&&!isfinite(v)&&isfinite(bt)&&!isfinite(bm)&&isfinite(trueH))?RoseMode{true,0,roseWrap(trueH)}:chooseRose(mag,trueH,bt,bm,v);
- float localDisplay=viewLocalHeading;bool experimental=isfinite(localDisplay);
- if(experimental)mode=RoseMode{true,1,roseWrap(localDisplay)};
+ // If the waypoint and heading use incompatible references, use a correctly labelled north-up rose.
+ auto choice=chooseWaypointRose(mag,trueH,bt,bm,v,viewLocalHeading,isfinite(activeAlignment()));
+ auto mode=choice.mode;bool experimental=choice.local;
  bool haveHeading=mode.headingUp,magnetic=mode.ref==1,haveHeel=att&&isfinite(displayHeel);
  float h=mode.rotation,bearing=experimental&&!isfinite(activeAlignment())?NAN:waypointAngle(mode,bt,bm,v);
  float sectorLimit=polarLimit(false),sectorCenter=polarAutoNoGo?guidanceAngle:awa;
@@ -111,12 +110,14 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
   
   if(isfinite(awa))cArrow(awa,210,false,blue,bg);
   if(isfinite(twa))cArrow(twa,225,true,green,bg);
-  if(isfinite(bearing)){auto q=cp(bearing,194);cDisk(q,11,bg);cDisk(q,9,waypointHeld?lv_color_hex(tint(0xff8844)):yellow);}
+  
   // Steering triangles are drawn on independent foreground canvases.
   for(int i=-45;i<45;i++)cLine(hp(i),hp(i+1),14,mut);
   for(int i=-45;i<45;i++)cLine(hp(i),hp(i+1),9,lv_color_hex(tint(0x17232c)));
   for(int a=-45;a<=45;a+=5){CP q=hp(a);cLine({q.x,q.y+9},{q.x,q.y+(a%15==0?19.f:14.f)},2,a<0?red:a>0?green:fg);}
   if(haveHeel){CP q=hp(fmaxf(-45,fminf(45,displayHeel)));cDisk(q,12,mut);cDisk(q,10,fg);cDisk({q.x-3,q.y-3},4,lv_color_hex(tint(CM)));}
+  // Always draw the yellow waypoint last. Amber outline + HELD text identifies stale data.
+  if(isfinite(bearing)){auto q=cp(bearing,194);cDisk(q,13,bg);cDisk(q,11,waypointHeld?lv_color_hex(tint(0xff8844)):bg);cDisk(q,8,yellow);}
   lv_obj_invalidate(compassCanvas);
  }
  static const char* names[]={"N","30","60","E","120","150","S","210","240","W","300","330"};

@@ -29,6 +29,7 @@ extern void marine_weather_tx_stats(uint32_t& sent,uint32_t& failed);
 #include "CompassSwing.h"
 #include "WindFields.h"
 #include "WaypointRose.h"
+#include "SolarTimes.h"
 #include "StationaryWind.h"
 #include "DepthHold.h"
 #include "DisplayBuffer.h"
@@ -40,7 +41,7 @@ namespace {
 constexpr float RAD=0.017453292519943295f, KNOTS=1.94384449f;
 constexpr int C=240, W=480;
 struct Sample { float a=NAN,b=NAN,c=NAN; uint32_t at=0; bool valid=false; float goodA=NAN,goodB=NAN,goodC=NAN; uint32_t goodAt=0; bool good=false; };
-struct Nav { Sample wind,windTrueBoat,windTrueWater,gps,heading,variation,position,depth,lastGoodDepth,waterSpeed,waypoint,airTemp,airHumidity,baroPressure,dewPoint;uint32_t windPackets=0,apparentPackets=0,windLastAt=0;uint8_t windReference=255;float waypointLat=NAN,waypointLon=NAN;uint32_t waypointPackets=0,waypointId=0xffffffffu; };
+struct Nav { Sample wind,windTrueBoat,windTrueWater,gps,heading,variation,position,depth,lastGoodDepth,waterSpeed,waypoint,airTemp,airHumidity,baroPressure,dewPoint;uint32_t windPackets=0,apparentPackets=0,windLastAt=0;uint8_t windReference=255;float waypointLat=NAN,waypointLon=NAN;uint32_t waypointPackets=0,waypointId=0xffffffffu; WaypointDisplayCache wpCache; Solar::Gps solarGps; };
 Nav live,rawDisplayNav;
 uint32_t lastEngineRun=0;bool engineRunSeen=false;
 portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
@@ -99,7 +100,17 @@ Nav displayNav(const Nav& raw,uint32_t now){
  b(v.gps,raw.gps,DisplayBuffer::FastHold,speedHeld);
  b(v.waterSpeed,raw.waterSpeed,DisplayBuffer::FastHold,speedHeld);
  b(v.depth,raw.depth,DisplayBuffer::DepthHold,depthHeld);
- b(v.waypoint,raw.waypoint,DisplayBuffer::WaypointHold,waypointHeld);
+ // Waypoint bearing and coordinates have separate clocks: an incomplete packet
+ // must not overwrite a valid bearing. Only display uses this cache.
+ if(raw.wpCache.active(now)){
+  bool positionHeld=false;v.position=bufferedSample(raw.position,now,DisplayBuffer::FastHold,positionHeld);
+  auto wp=raw.wpCache.view(now,fresh(v.position,now)?v.position.a:NAN,fresh(v.position,now)?v.position.b:NAN,positionHeld);
+  v.waypoint=Sample{};v.waypoint.a=wp.bearing;v.waypoint.b=wp.ref;v.waypoint.at=now;v.waypoint.valid=wp.active;
+  v.waypointLat=raw.wpCache.hasPosition(now,WaypointDisplayCache::holdMs)?raw.wpCache.lat:NAN;
+  v.waypointLon=raw.wpCache.hasPosition(now,WaypointDisplayCache::holdMs)?raw.wpCache.lon:NAN;
+  waypointHeld=wp.held||(!raw.wpCache.hasPosition(now,WaypointDisplayCache::freshMs)&&!raw.wpCache.hasBearing(now,WaypointDisplayCache::freshMs));
+ }else{v.waypoint=Sample{};v.waypointLat=v.waypointLon=NAN;}
+ v.waypointId=raw.wpCache.generation;
  b(v.airTemp,raw.airTemp,DisplayBuffer::WeatherHold,weatherHeld);
  b(v.airHumidity,raw.airHumidity,DisplayBuffer::WeatherHold,weatherHeld);
  b(v.baroPressure,raw.baroPressure,DisplayBuffer::WeatherHold,weatherHeld);
@@ -165,7 +176,7 @@ void noGoChange(lv_event_t* e){
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY SETTINGS · V0.34",&inter_24,240,24);
+ text(controls,"DISPLAY SETTINGS · V0.35",&inter_24,240,24);
  text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
  char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);
@@ -610,12 +621,13 @@ bool marine_wifi_client(){return gatewayClient();}
 void marine_wifi_forward(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const uint8_t* b,int len){gatewayQueue(p,src,dst,pri,b,len);}
 // The Bailey library supplies fully reassembled PGNs to this receive hook.
 // A single snapshot protects paired angles/speeds and timestamps across cores.
-void instrument_receive(uint32_t p,const uint8_t* b,int len){
+void instrument_receive(uint32_t p,const uint8_t* b,int len,uint8_t source){
  portENTER_CRITICAL(&mux);
+ live.solarGps.receive(p,b,len,millis());
  if(p==130306){auto w=decodeWind130306(b,len);live.windPackets++;live.windReference=w.reference;live.windLastAt=millis();if(w.apparent){live.apparentPackets++;auto previous=live.wind;store(live.wind,w.speed,w.angle,0,isfinite(w.speed)||isfinite(w.angle));if(previous.good&&isfinite(previous.goodA)&&isfinite(previous.goodB)&&(!isfinite(w.speed)||!isfinite(w.angle))){live.wind.goodA=previous.goodA;live.wind.goodB=previous.goodB;live.wind.goodC=previous.goodC;live.wind.goodAt=previous.goodAt;live.wind.good=true;}}
  else if(w.reference==3||w.reference==4){auto t=decodeRelativeTrueWind130306(b,len);auto& dst=t.reference==4?live.windTrueWater:live.windTrueBoat;store(dst,t.speed,t.angle,0,isfinite(t.speed)&&isfinite(t.angle));}}
- else if(p==129284){auto w=decode129284(b,len);live.waypointPackets++;if(w.id<0xfffffffdU&&w.id!=live.waypointId){live.waypoint=Sample{};live.waypointLat=live.waypointLon=NAN;live.waypointId=w.id;}if(w.valid){if(isfinite(w.lat)&&isfinite(w.lon)){live.waypointLat=w.lat;live.waypointLon=w.lon;}else if(!isfinite(w.bearing)){live.waypointLat=live.waypointLon=NAN;}}store(live.waypoint,w.bearing,w.ref,0,w.valid);}
- else if(p==129283&&len>=2&&((b[1]>>6)&3)==1){live.waypoint=Sample{};live.waypointId=0xffffffffu;live.waypointLat=live.waypointLon=NAN;}
+ else if(p==129284){auto w=decode129284(b,len);live.waypointPackets++;live.wpCache.accept(w,source,millis());if(w.id<0xfffffffdU&&w.id!=live.waypointId){live.waypoint=Sample{};live.waypointLat=live.waypointLon=NAN;live.waypointId=w.id;}if(w.valid){if(isfinite(w.lat)&&isfinite(w.lon)){live.waypointLat=w.lat;live.waypointLon=w.lon;}else if(!isfinite(w.bearing)){live.waypointLat=live.waypointLon=NAN;}}store(live.waypoint,w.bearing,w.ref,0,w.valid);}
+ else if(p==129283&&len>=2&&((b[1]>>6)&3)==1){live.wpCache.terminate(source);live.waypoint=Sample{};live.waypointId=0xffffffffu;live.waypointLat=live.waypointLon=NAN;}
  else if(p==127250&&len>=8){auto h=u16(b+1);int16_t v=int16_t(u16(b+5));unsigned ref=b[7]&3;store(live.heading,h*.0001f/RAD,ref,v<32766? v*.0001f/RAD:NAN,angleOK(h)&&ref<=1);}
  else if(p>=130310&&p<=130316){auto w=WeatherRx::decode(p,b,len);
   if(isfinite(w.temp))store(live.airTemp,w.temp,0,0,true);
