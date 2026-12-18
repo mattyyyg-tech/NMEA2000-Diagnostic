@@ -19,6 +19,24 @@ struct Hold {
  void set(float v,uint32_t stamp){if(std::isfinite(v)){value=v;at=stamp;seen=true;}}
  float get(uint32_t now,uint32_t timeout)const{return seen&&recent(now,at,timeout)?value:NAN;}
 };
+// Visual alert remains steady during brief recovery; never changes sample freshness.
+struct RecoveryNotice {
+ bool visible=false;uint32_t lastFault=0;
+ bool update(bool fault,uint32_t now){
+  if(fault){visible=true;lastFault=now;}
+  else if(visible&&!recent(now,lastFault,1000))visible=false;
+  return visible;
+ }
+};
+// Keep a depth source stable while its last real measurement is fresh.
+struct DepthSource {
+ uint8_t source=255;uint32_t goodAt=0;bool seen=false;
+ bool accept(uint8_t src,bool valid,uint32_t now){
+  if(seen&&src==source){if(valid)goodAt=now;return true;}
+  if(!valid||(seen&&recent(now,goodAt,5000)))return false;
+  source=src;goodAt=now;seen=true;return true;
+ }
+};
 struct Filter {
  float value=NAN;
  float step(float input,float dt,float seconds,bool circular=false){
@@ -30,6 +48,7 @@ struct Filter {
 // combinations support all orthogonal physical mounts (including component-side down).
 struct Axis{float x,y,z;};
 struct Mount{Axis forward,up;};
+constexpr uint8_t DefaultMount=5; // +Y up, +X starboard, -Z bow
 inline Mount mounting(unsigned i){
  static const Mount m[]={
  {{0,1,0},{0,0,1}},{{1,0,0},{0,0,1}},{{0,-1,0},{0,0,1}},{{-1,0,0},{0,0,1}},
@@ -38,7 +57,7 @@ inline Mount mounting(unsigned i){
  {{1,0,0},{0,1,0}},{{-1,0,0},{0,1,0}},{{1,0,0},{0,-1,0}},{{-1,0,0},{0,-1,0}},
  {{0,0,1},{1,0,0}},{{0,0,-1},{1,0,0}},{{0,1,0},{1,0,0}},{{0,-1,0},{1,0,0}},
  {{0,0,1},{-1,0,0}},{{0,0,-1},{-1,0,0}},{{0,1,0},{-1,0,0}},{{0,-1,0},{-1,0,0}}};
- return m[i<24?i:0];
+ return m[i<24?i:DefaultMount];
 }
 inline Axis cross(Axis a,Axis b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 inline bool equal(Axis a,Axis b){return a.x==b.x&&a.y==b.y&&a.z==b.z;}

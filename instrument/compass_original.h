@@ -83,7 +83,8 @@ void cWind(lv_obj_t* o,const char* b,bool left){
  }
  if(!fit){lv_label_set_text(o,"--");lv_obj_set_style_text_font(o,&inter_24,0);lv_obj_update_layout(o);lv_obj_set_pos(o,left?4:476-lv_obj_get_width(o),y);lv_obj_set_pos(u,left?4:476-lv_obj_get_width(u),y+lv_obj_get_height(o)+1);}
 }
-void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,float tws,float twa,bool att){
+struct CompassSelection {WaypointRoseChoice choice;float bt,bm,variation;bool wp;};
+CompassSelection selectCompassHeading(uint32_t now,const Nav& n,float mag){
  float v=variation(n,now),trueH=NAN;
  if(fresh(n.heading,now)&&n.heading.b==0&&isfinite(n.heading.a))trueH=n.heading.a;
  float bt=NAN,bm=NAN;bool wp=fresh(n.waypoint,now);
@@ -94,13 +95,18 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
  }
  // Keep a valid heading even when a waypoint cannot be plotted in its reference.
  auto choice=chooseWaypointRose(mag,trueH,bt,bm,v,viewLocalHeading,isfinite(activeAlignment()));
+ return {choice,bt,bm,v,wp};
+}
+void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,float tws,float twa,bool att){
+ auto sel=selectCompassHeading(now,n,mag);auto choice=sel.choice;float bt=sel.bt,bm=sel.bm,v=sel.variation;bool wp=sel.wp;
  auto mode=choice.mode;bool experimental=choice.local;
  selectedHeadingHeld=mode.headingUp&&(experimental?localHeadingHeld:headingHeld);
  bool haveHeading=mode.headingUp,magnetic=mode.ref==1,haveHeel=att&&isfinite(displayHeel);
  float h=mode.rotation,bearing=experimental&&!isfinite(activeAlignment())?NAN:waypointAngle(mode,bt,bm,v);
  float sectorLimit=polarLimit(false),sectorCenter=polarAutoNoGo?guidanceAngle:awa;
  auto best=ApplesPolar::bestCourse(guidanceWind,guidanceAngle,haveHeading?bearing:NAN,wp);
- double target=haveHeading&&!experimental&&!waypointHeld&&!selectedHeadingHeld&&!variationHeld&&!windHeld&&(!wp||isfinite(bearing))?best.angle:NAN;
+ bool guidanceReady=vmgHeadingReady(choice,isfinite(activeAlignment()),selectedHeadingHeld,variationHeld,waypointHeld,windHeld,wp,bearing)&&swing.phase==CompassSwing::Idle;
+ double target=guidanceReady?best.angle:NAN;
 
  if(compassPixels){
   lv_color_t bg=lv_color_hex(tint(CB)),fg=lv_color_hex(tint(CF)),mut=lv_color_hex(tint(CL)),red=lv_color_hex(tint(CR)),green=lv_color_hex(tint(CG)),blue=lv_color_hex(tint(CA)),yellow=lv_color_hex(tint(CY));
@@ -126,16 +132,16 @@ void drawMainCompass(uint32_t now,const Nav& n,float mag,float aws,float awa,flo
  for(int i=0;i<12;i++){auto o=compassNums[i];float a=i*30-(haveHeading?h:0);snprintf(b,sizeof b,"%s",names[i]);lv_obj_set_style_text_font(o,i%3==0?&inter_48:&inter_24,0);lv_obj_set_style_bg_color(o,lv_color_hex(tint(CB)),0);cText(o,b,cp(a,164),i==0?CR:CF);hide(o,distanceMode&&i%3);}
  if(isfinite(aws))snprintf(b,sizeof b,"%.1f",aws*KNOTS);else strcpy(b,"--");cWind(compassAws,b,true);lv_obj_set_style_text_color(compassAws,lv_color_hex(tint(isfinite(aws)?CA:CM)),0);
  if(isfinite(tws))snprintf(b,sizeof b,"%.1f",tws*KNOTS);else strcpy(b,"--");cWind(compassTws,b,false);lv_obj_set_style_text_color(compassTws,lv_color_hex(tint(isfinite(tws)?CG:CM)),0);
- if(haveHeading)snprintf(b,sizeof b,"%03d°",int(lroundf(wrap(h)))%360);else strcpy(b,"--");cText(compassHeading,b,{240,217},CY);
- cText(compassRef,experimental?(isfinite(activeAlignment())?"MAG / ALIGNED 1 PT":"MAG / UNCALIBRATED"):haveHeading?(magnetic?"MAGNETIC":"TRUE"):(magnetic?"NORTH UP - MAGNETIC":"NORTH UP - TRUE"),{240,270},experimental?0xffbb45:CM);
+ if(haveHeading)snprintf(b,sizeof b,"%03d°",int(lroundf(wrap(h)))%360);else strcpy(b,"--");cText(compassHeading,b,{240,217},selectedHeadingHeld?0xffbb45:CY);
+ cText(compassRef,selectedHeadingHeld?(magnetic?"MAG / HELD":"TRUE / HELD"):experimental?(isfinite(activeAlignment())?"MAG / ALIGNED 1 PT":"MAG / UNCALIBRATED"):haveHeading?(magnetic?"MAGNETIC":"TRUE"):(magnetic?"NORTH UP - MAGNETIC":"NORTH UP - TRUE"),{240,270},experimental?0xffbb45:CM);
  if(wp&&isfinite(bearing))snprintf(b,sizeof b,"WP %03d° %c%s",int(lroundf(roseWrap(bearing+h)))%360,magnetic?'M':'T',waypointHeld?" HELD":"");else if(wp&&(isfinite(bt)||isfinite(bm)))snprintf(b,sizeof b,"WP %03d%c %s%s",int(lroundf(roseWrap(isfinite(bt)?bt:bm)))%360,isfinite(bt)?'T':'M',experimental&&!isfinite(activeAlignment())?"ALIGN":"NO VAR",waypointHeld?" HELD":"");else strcpy(b,wp?"WP: BEARING UNAVAILABLE":"");cText(compassWp,b,{240,110},waypointHeld?0xffbb45:CY);hide(compassWp,!wp);
  if(!haveHeading){char ab[12],tb[12];if(isfinite(awa))snprintf(ab,sizeof ab,"%03d",int(lroundf(roseWrap(awa)))%360);else strcpy(ab,"--");if(isfinite(twa))snprintf(tb,sizeof tb,"%03d",int(lroundf(roseWrap(twa)))%360);else strcpy(tb,"--");snprintf(b,sizeof b,"ARROWS REL TO BOW%s",trueWindEstimated?" / TWA EST":"");cText(compassRelativeWind,b,{240,137},CM);}if(haveHeading&&trueWindEstimated)cText(compassRelativeWind,"TRUE WIND: STATIONARY EST.",{240,137},CM);hide(compassRelativeWind,haveHeading&&!trueWindEstimated);
  if(haveHeel)snprintf(b,sizeof b,"%.1f°",fabsf(displayHeel));else strcpy(b,"--");cText(compassHeelValue,b,{240,318},CF);
  cText(compassHeelDir,haveHeel?(displayHeel<-.1f?"PORT":displayHeel>.1f?"STARBOARD":"LEVEL"):"IMU LOST",{240,352},haveHeel?CM:CR);
- const char* status=waypointHeld||selectedHeadingHeld||variationHeld||windHeld?"VMG: HELD - CHECK DATA":experimental?"VMG: IMU UNVERIFIED":!haveHeading?"VMG: NO HEADING":wp&&!isfinite(bearing)?"VMG: WP REFERENCE":!isfinite(guidanceWind)||!isfinite(guidanceAngle)?"VMG: NEED TRUE WIND":ApplesPolar::bracket(guidanceWind)<0?"VMG: TWS OUTSIDE 6-20 KN":!isfinite(target)?"VMG: NO POSITIVE COURSE":nullptr;
+ const char* status=waypointHeld||selectedHeadingHeld||variationHeld||windHeld?"VMG: HELD - CHECK DATA":experimental&&!isfinite(activeAlignment())?"VMG: ALIGN IMU":!haveHeading?"VMG: NO HEADING":wp&&!isfinite(bearing)?"VMG: WP REFERENCE":!isfinite(guidanceWind)||!isfinite(guidanceAngle)?"VMG: NEED TRUE WIND":ApplesPolar::bracket(guidanceWind)<0?"VMG: TWS OUTSIDE 6-20 KN":!isfinite(target)?"VMG: NO POSITIVE COURSE":nullptr;
  if(status)snprintf(b,sizeof b,"%s",status);
- else snprintf(b,sizeof b,"%s %03d%s",best.waypoint?"WP VMG":"WIND VMG (NO WP)",int(lroundf(wrap(h+target)))%360,polarWaterBasis?"":" EST");
+ else snprintf(b,sizeof b,"%s %03d%s",best.waypoint?"WP VMG":"WIND VMG (NO WP)",int(lroundf(wrap(h+target)))%360,(experimental||!polarWaterBasis||trueWindEstimated)?" EST":"");
  cText(compassGuidance,b,{240,382},CM);
- updateSteeringMarkers(haveHeading&&!experimental,target);
+ updateSteeringMarkers(haveHeading&&(!experimental||isfinite(activeAlignment()))&&!selectedHeadingHeld,target);
 
 }

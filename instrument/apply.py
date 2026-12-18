@@ -99,6 +99,7 @@ s=replace(s,'if (callsign[0]) ais_n2k_update_name(userID, callsign);','marine_ai
 p.write_text(s,encoding='utf-8')
 
 shutil.copy2(Path(__file__).with_name("WaypointRose.h"),src/"WaypointRose.h")
+shutil.copy2(Path(__file__).with_name("AttitudeRx.h"),src/"AttitudeRx.h")
 
 for name in ("StationaryWind.h","WindArrow.h","DepthHold.h","DisplayBuffer.h","MasterMenu.h"):
     shutil.copy2(Path(__file__).with_name(name),src/name)
@@ -115,6 +116,8 @@ p=src/'nmea2000_config.cpp'
 s=p.read_text(encoding='utf-8')
 s=replace(s,'#include <N2kMessages.h>','#include <N2kMessages.h>\n#include "SensorTx.h"\n#include <atomic>')
 s=replace(s,'static void n2k_task(void* param) {',r'''extern bool marine_sensor_snapshot(SensorTx::Sample& out);
+static std::atomic<uint32_t> attTxOK{0},attTxFail{0};
+void marine_attitude_tx_stats(uint32_t& ok,uint32_t& fail){ok=attTxOK.load();fail=attTxFail.load();}
 static const unsigned long sensorPGNs[]={127250L,127251L,127257L,130310L,130311L,130312L,130313L,130314L,130316L,0};
 static std::atomic<uint32_t> weatherSent{0},weatherFailed{0};
 void marine_weather_tx_stats(uint32_t& sent,uint32_t& failed){sent=weatherSent.load();failed=weatherFailed.load();}
@@ -129,7 +132,7 @@ static void sensor_tx_poll(){
         if(SensorTx::headingOK(s,now)){SetN2kMagneticHeading(m,sid,s.heading*rad);NMEA2000.SendMsg(m);}
         if(SensorTx::rotationOK(s,now)){SetN2kRateOfTurn(m,sid,s.rot*rad);NMEA2000.SendMsg(m);}
     }
-    if(now-lastAtt>=1000){lastAtt=now;if(SensorTx::attitudeOK(s,now)){SetN2kAttitude(m,sid,N2kDoubleNA,s.pitch*rad,s.heel*rad);NMEA2000.SendMsg(m);}}
+    if(now-lastAtt>=1000){lastAtt=now;if(SensorTx::attitudeOK(s,now)){SetN2kAttitude(m,sid,N2kDoubleNA,s.pitch*rad,s.heel*rad);if(NMEA2000.SendMsg(m))++attTxOK;else ++attTxFail;}}
     // Spread weather PGNs across the cycle rather than enqueueing a burst.
     if(now-lastWeather>=250){lastWeather=now;
         uint8_t slot=weatherSlot;weatherSlot=(weatherSlot+1)%8;if(slot==0)weatherSid=(weatherSid+1)%253;
@@ -157,7 +160,7 @@ s=replace(s,'NMEA2000.SetN2kCANMsgBufSize(8)','NMEA2000.SetN2kCANMsgBufSize(24)'
 s=replace(s,'    // Set product information (shows up when other devices query us)','    // Set product information (shows up when other devices query us)\n    const uint64_t chip=ESP.getEfuseMac();\n    char serial[20];snprintf(serial,sizeof serial,"%012llX",(unsigned long long)chip);')
 s=replace(s,'"00000001",','serial,')
 s=replace(s,'"Marine Display",','"MadiGtech Marine Instruments",')
-s=replace(s,'        "1.0.0",                 // Software version','        "0.37",                  // Software version')
+s=replace(s,'        "1.0.0",                 // Software version','        "0.38",                  // Software version')
 s=replace(s,'        1,                       // Unique number','        (uint32_t)((chip^(chip>>21)^(chip>>42))&0x1fffff), // hardware-derived unique number')
 s=replace(s,'    NMEA2000.SetMode(tNMEA2000::N2km_ListenOnly, 25);','    NMEA2000.SetMode(tNMEA2000::N2km_ListenAndNode, 25);\n    NMEA2000.ExtendTransmitMessages(sensorPGNs);')
 p.write_text(s,encoding='utf-8')

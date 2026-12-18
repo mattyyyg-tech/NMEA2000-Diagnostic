@@ -1,8 +1,8 @@
-name: Build Marine Instruments V0.37 heading priority regression fix
+name: Build Marine Instruments V0.38 local VMG, shared heading, depth and attitude
 on:
   workflow_dispatch:
   push:
-    branches: [instruments-v037-heading-priority]
+    branches: [instruments-v038-local-vmg-attitude]
 permissions:
   contents: read
 jobs:
@@ -37,6 +37,8 @@ jobs:
         run: g++ -std=c++11 -Wall -Wextra instrument/tests/solar_times.cpp -o /tmp/solar_times && /tmp/solar_times
       - name: Test Moon phase and factory calibration defaults
         run: g++ -std=c++11 -Wall -Wextra instrument/tests/lunar_phase.cpp -o /tmp/lunar_phase && /tmp/lunar_phase
+      - name: Test NMEA attitude roll decoder
+        run: g++ -std=c++11 -Wall -Wextra instrument/tests/attitude_rx.cpp -o /tmp/attitude_rx && /tmp/attitude_rx
       - name: Install compiler
         run: python -m pip install platformio
       - name: Apply four-screen source
@@ -58,12 +60,12 @@ jobs:
           Path('out/SHA256SUMS.txt').write_text(sha+'  instrument-full.bin\n')
           for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
               shutil.copyfile(Path('upstream')/n,Path('out')/n)
-          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.37 (experimental)','version':'0.37','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=036','offset':0}]}]},indent=2))
+          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.38 (experimental)','version':'0.38','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=038','offset':0}]}]},indent=2))
           print('Verified SHA256:',sha)
           PY
           git -C upstream rev-parse HEAD > out/upstream-commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: marine-instruments-v037-heading-priority-test
+          name: marine-instruments-v038-local-vmg-attitude-test
           path: out/
           if-no-files-found: error

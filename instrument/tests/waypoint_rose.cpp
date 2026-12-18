@@ -2,6 +2,13 @@
 #include <cassert>
 #include <cmath>
 int main(){
+ WaypointRoseChoice localAligned={{true,1,55},true};
+ assert(vmgHeadingReady(localAligned,true,false,false,false,false,true,30));
+ assert(!vmgHeadingReady(localAligned,false,false,false,false,false,true,30));
+ assert(!vmgHeadingReady(localAligned,true,true,false,false,false,true,30));
+ assert(!vmgHeadingReady(localAligned,true,false,false,false,false,true,NAN));
+ assert(!vmgHeadingReady(localAligned,true,false,true,false,false,true,30));
+ assert(vmgHeadingReady(localAligned,true,false,false,false,false,false,NAN));
  auto r=chooseRose(NAN,NAN,90,NAN,NAN);assert(!r.headingUp&&r.ref==0&&waypointAngle(r,90,NAN,NAN)==90);
  r=chooseRose(NAN,NAN,NAN,80,NAN);assert(!r.headingUp&&r.ref==1&&waypointAngle(r,NAN,80,NAN)==80);
  r=chooseRose(NAN,NAN,NAN,80,10);assert(!r.headingUp&&r.ref==0&&waypointAngle(r,NAN,80,10)==90);

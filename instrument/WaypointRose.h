@@ -100,3 +100,8 @@ inline WaypointRoseChoice chooseWaypointRose(float mag,float trueH,float bt,floa
  if(std::isfinite(local))return {{true,1,roseWrap(local)},true};
  return {chooseRose(NAN,NAN,bt,bm,variation),false};
 }
+
+// Estimated display guidance may use an aligned local heading; never a held or unaligned sample.
+inline bool vmgHeadingReady(WaypointRoseChoice choice,bool aligned,bool headingHeld,bool variationHeld,bool waypointHeld,bool windHeld,bool waypointActive,float relativeBearing){
+ return choice.mode.headingUp&&(!choice.local||aligned)&&!headingHeld&&!variationHeld&&!waypointHeld&&!windHeld&&(!waypointActive||std::isfinite(relativeBearing));
+}

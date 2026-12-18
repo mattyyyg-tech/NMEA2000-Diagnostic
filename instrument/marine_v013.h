@@ -9,7 +9,7 @@ void buildV013(){
 }
 void metric(int i,int v,const char* b){lv_label_set_text(perfValues[i],b);lv_obj_align(perfValues[i],LV_ALIGN_TOP_RIGHT,-20,71+i*60);lv_bar_set_value(perfBars[i],v<0?0:v>100?100:v,LV_ANIM_OFF);lv_obj_set_style_bg_color(perfBars[i],lv_color_hex(tint(v>=85?0xff4a52:v>=70?0xffde27:0x55e47d)),LV_PART_INDICATOR);}
 void updateV013(uint32_t now,const Nav& n,float mag,float aws,float awa,float tws,float twa,float sog){
- float dt=lastSmooth?fminf(1,(now-lastSmooth)*.001f):.15f;lastSmooth=now;displayAwa=awa;displayTwa=twa;updateLocalView(now,dt);
+ float dt=lastSmooth?fminf(1,(now-lastSmooth)*.001f):.15f;lastSmooth=now;displayAwa=awa;displayTwa=twa;updateLocalView(now,dt,n);
  updateExtras(now,n,mag,aws,displayAwa,tws,displayTwa,sog);
  if(lv_scr_act()!=pages[9]||now-perfLast<1000)return;perfLast=now;
  size_t total=heap_caps_get_total_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),fr=heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),mn=heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
