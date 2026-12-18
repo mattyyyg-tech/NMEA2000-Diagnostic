@@ -1,6 +1,15 @@
 {
-  "latest": "0.35",
+  "latest": "0.36",
   "releases": [
+    {
+      "version": "0.36",
+      "description": "Includes the V0.35 waypoint restoration and GPS sunrise/sunset with Melbourne time settings; adds lunar phase and illuminated fraction plus factory keel -1.4 m and master local air temperature -10 C starting offsets. Experimental; verify before use as a navigation source.",
+      "manifest": "manifest-v036.json",
+      "binary": "instrument-v0.36-d29b532bb194.bin",
+      "sha256": "d29b532bb194bca7799ba4755a1a3033be92509a35f7930bc0496bb7786271ef",
+      "size": 2881008,
+      "checksum": "SHA256-v036.txt"
+    },
     {
       "version": "0.35",
       "description": "Restores the yellow waypoint marker, retains valid bearings through incomplete data and handles true/magnetic reference fallback; adds offline GPS sunrise/sunset on the weather page with saved time zone, default UTC+10 and automatic Victorian daylight saving. Experimental; verify before use as a navigation source.",
@@ -36,15 +45,6 @@
       "sha256": "ea05c384f05676b3618ffbce46e41dbff8083c07d54ebe0838e2707bd4467c6e",
       "size": 2856960,
       "checksum": "SHA256-v032.txt"
-    },
-    {
-      "version": "0.31",
-      "description": "Experimental opt-in NMEA 2000 sensor broadcasting: magnetic heading, turn rate, heel, pitch, air temperature, humidity, pressure and dew point; saved temperature correction. Verify sensor accuracy before selecting as navigation source.",
-      "manifest": "manifest-v031.json",
-      "binary": "instrument-v0.31-ad90f0f687da.bin",
-      "sha256": "ad90f0f687dac5b251a10d53044d3fb68f9452fe94c58c57757432d2d9247aca",
-      "size": 2856272,
-      "checksum": "SHA256-v031.txt"
     }
   ]
 }

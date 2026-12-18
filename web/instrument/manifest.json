@@ -1,13 +1,13 @@
 {
-  "name": "Marine Instruments V0.35 (waypoint marker and GPS sunrise/sunset)",
-  "version": "0.35",
+  "name": "Marine Instruments V0.36 (lunar weather and calibration presets)",
+  "version": "0.36",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "instrument-v0.35-287f038d9d1e.bin",
+          "path": "instrument-v0.36-d29b532bb194.bin",
           "offset": 0
         }
       ]
