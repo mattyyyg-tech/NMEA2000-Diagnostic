@@ -1,0 +1,16 @@
+#include "../DisplayBuffer.h"
+#include <cassert>
+#include <cmath>
+int main(){
+ using namespace DisplayBuffer;
+ Hold h;assert(!std::isfinite(h.get(1,FastHold)));h.set(123,100);
+ h.set(NAN,200);assert(h.get(5000,FastHold)==123);assert(!std::isfinite(h.get(15100,FastHold)));
+ h.set(1,0xfffffff0u);assert(h.get(32,100)==1);h.clear();assert(!std::isfinite(h.get(32,100)));
+ Filter f;assert(f.step(359,.1,.1,true)==359);assert(f.step(1,.1,.1,true)==0);
+ assert(f.step(5,.1,.1,true)==2.5);assert(!std::isfinite(f.step(NAN,.1,.1,true)));
+ assert(filtered(20,10,.1,.1,false)==15);
+ for(unsigned i=0;i<24;i++){auto m=mounting(i);auto a=m.forward,b=m.up;
+ assert(a.x*b.x+a.y*b.y+a.z*b.z==0);assert(a.x*a.x+a.y*a.y+a.z*a.z==1);assert(b.x*b.x+b.y*b.y+b.z*b.z==1);
+ for(unsigned j=0;j<i;j++){auto n=mounting(j);assert(a.x!=n.forward.x||a.y!=n.forward.y||a.z!=n.forward.z||b.x!=n.up.x||b.y!=n.up.y||b.z!=n.up.z);}
+ }
+}

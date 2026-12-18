@@ -2,14 +2,14 @@
 lv_obj_t *perfValues[5]={},*perfBars[5]={},*perfInfo=nullptr,*perfBlock=nullptr,*perfSD=nullptr;
 uint32_t perfLast=0;
 void buildV013(){
- auto p=pages[9];text(p,"SYSTEM PERFORMANCE",&inter_24,240,28);text(p,"LIVE · V0.26",&inter_16,240,54,0xaebbc7);
+ auto p=pages[9];text(p,"SYSTEM PERFORMANCE",&inter_24,240,28);text(p,"LIVE · V0.34",&inter_16,240,54,0xaebbc7);
  const char* n[]={"INTERNAL HEAP","PSRAM","APP PARTITION","UI UPDATE TIME","MIN. INTERNAL FREE"};
  for(int i=0;i<5;i++){int y=86+i*60;auto l=text(p,n[i],&inter_16,240,y);lv_obj_align(l,LV_ALIGN_TOP_LEFT,20,y-11);perfValues[i]=text(p,"--",&inter_16,240,y);lv_obj_align(perfValues[i],LV_ALIGN_TOP_RIGHT,-20,y-15);perfBars[i]=lv_bar_create(p);lv_obj_set_size(perfBars[i],440,14);lv_obj_set_pos(perfBars[i],20,y+17);lv_bar_set_range(perfBars[i],0,100);lv_obj_set_style_bg_color(perfBars[i],lv_color_hex(0x29323a),LV_PART_MAIN);lv_obj_set_style_bg_color(perfBars[i],lv_color_hex(0x55e47d),LV_PART_INDICATOR);lv_obj_clear_flag(perfBars[i],LV_OBJ_FLAG_CLICKABLE);}
  perfBlock=text(p,"Largest internal block: --",&inter_16,240,397,0xaebbc7);perfSD=text(p,"SD: --",&inter_16,240,423,0xaebbc7);perfInfo=text(p,"--",&inter_16,240,451);
 }
 void metric(int i,int v,const char* b){lv_label_set_text(perfValues[i],b);lv_obj_align(perfValues[i],LV_ALIGN_TOP_RIGHT,-20,71+i*60);lv_bar_set_value(perfBars[i],v<0?0:v>100?100:v,LV_ANIM_OFF);lv_obj_set_style_bg_color(perfBars[i],lv_color_hex(tint(v>=85?0xff4a52:v>=70?0xffde27:0x55e47d)),LV_PART_INDICATOR);}
 void updateV013(uint32_t now,const Nav& n,float mag,float aws,float awa,float tws,float twa,float sog){
- float dt=lastSmooth?fminf(1,(now-lastSmooth)*.001f):.15f;lastSmooth=now;displayAwa=smooth(displayAwa,awa,dt,true);displayTwa=smooth(displayTwa,twa,dt,true);displayHeel=smooth(displayHeel,imuSeen&&now-imuStamp<350?heel:NAN,dt,false);
+ float dt=lastSmooth?fminf(1,(now-lastSmooth)*.001f):.15f;lastSmooth=now;displayAwa=awa;displayTwa=twa;updateLocalView(now,dt);
  updateExtras(now,n,mag,aws,displayAwa,tws,displayTwa,sog);
  if(lv_scr_act()!=pages[9]||now-perfLast<1000)return;perfLast=now;
  size_t total=heap_caps_get_total_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),fr=heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),mn=heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);

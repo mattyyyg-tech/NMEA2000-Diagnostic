@@ -31,6 +31,7 @@ extern void marine_weather_tx_stats(uint32_t& sent,uint32_t& failed);
 #include "WaypointRose.h"
 #include "StationaryWind.h"
 #include "DepthHold.h"
+#include "DisplayBuffer.h"
 #include "apples_polar.h"
 #include "android_palette.h"
 
@@ -38,9 +39,9 @@ extern void marine_wifi_decode(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,co
 namespace {
 constexpr float RAD=0.017453292519943295f, KNOTS=1.94384449f;
 constexpr int C=240, W=480;
-struct Sample { float a=NAN,b=NAN,c=NAN; uint32_t at=0; bool valid=false; };
-struct Nav { Sample wind,windTrueBoat,windTrueWater,gps,heading,variation,position,depth,lastGoodDepth,waterSpeed,waypoint,airTemp,airHumidity,baroPressure,dewPoint;uint32_t windPackets=0,apparentPackets=0,windLastAt=0;uint8_t windReference=255;float waypointLat=NAN,waypointLon=NAN;uint32_t waypointPackets=0; };
-Nav live;
+struct Sample { float a=NAN,b=NAN,c=NAN; uint32_t at=0; bool valid=false; float goodA=NAN,goodB=NAN,goodC=NAN; uint32_t goodAt=0; bool good=false; };
+struct Nav { Sample wind,windTrueBoat,windTrueWater,gps,heading,variation,position,depth,lastGoodDepth,waterSpeed,waypoint,airTemp,airHumidity,baroPressure,dewPoint;uint32_t windPackets=0,apparentPackets=0,windLastAt=0;uint8_t windReference=255;float waypointLat=NAN,waypointLon=NAN;uint32_t waypointPackets=0,waypointId=0xffffffffu; };
+Nav live,rawDisplayNav;
 uint32_t lastEngineRun=0;bool engineRunSeen=false;
 portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
 constexpr int PAGE_COUNT=11;
@@ -51,7 +52,7 @@ lv_obj_t *controls=nullptr,*wifiSwitch=nullptr,*wifiStatus=nullptr,*brightnessLa
 uint8_t brightness=100; bool brightnessDirty=false; uint32_t brightnessChanged=0;
 lv_color_t* face=nullptr; static lv_color_t pointerPixels[28*58];
 // Fixed installation: board +Y bow, +X starboard, +Z up (component side up).
-constexpr int mountYaw=0;
+int mountYaw=0;
 int paletteMode=0,noGo=35,dampingTenths=4;bool distanceMode=false;
 uint32_t uiFrameUs=0,uiMaxUs=0;StationaryWind stationaryWind;bool trueWindEstimated=false;
 // ORC reference: speed through water. GPS fallback is explicitly approximate.
@@ -78,7 +79,34 @@ uint32_t u32(const uint8_t* d){return uint32_t(d[0])|(uint32_t(d[1])<<8)|(uint32
 bool angleOK(uint16_t v){return v<=62832;}
 float wrap(float a){a=fmodf(a,360.0f);return a<0?a+360:a;}
 bool fresh(const Sample& s,uint32_t now){return s.valid&&uint32_t(now-s.at)<5000;}
-void store(Sample& s,float a,float b,float c,bool valid){s.a=a;s.b=b;s.c=c;s.valid=valid;s.at=millis();}
+void store(Sample& s,float a,float b,float c,bool valid){s.a=a;s.b=b;s.c=c;s.valid=valid;s.at=millis();if(valid){s.good=true;s.goodA=a;s.goodB=b;s.goodC=c;s.goodAt=s.at;}}
+bool displayHeld=false,waypointHeld=false,headingHeld=false,depthHeld=false,windHeld=false,speedHeld=false,weatherHeld=false,heelHeld=false;
+Sample bufferedSample(const Sample& src,uint32_t now,uint32_t limit,bool& held){
+ Sample r=src;
+ if(!fresh(src,now)&&src.good&&DisplayBuffer::recent(now,src.goodAt,limit)){
+  r.a=src.goodA;r.b=src.goodB;r.c=src.goodC;r.at=now;r.valid=true;held=true;
+ }
+ return r;
+}
+Nav displayNav(const Nav& raw,uint32_t now){
+ Nav v=raw;displayHeld=waypointHeld=headingHeld=depthHeld=windHeld=speedHeld=weatherHeld=heelHeld=false;
+ auto b=[&](Sample& out,const Sample& in,uint32_t limit,bool& flag){out=bufferedSample(in,now,limit,flag);};
+ b(v.wind,raw.wind,DisplayBuffer::FastHold,windHeld);if((!isfinite(v.wind.a)||!isfinite(v.wind.b))&&raw.wind.good&&isfinite(raw.wind.goodA)&&isfinite(raw.wind.goodB)&&DisplayBuffer::recent(now,raw.wind.goodAt,DisplayBuffer::FastHold)){v.wind.a=raw.wind.goodA;v.wind.b=raw.wind.goodB;v.wind.valid=true;v.wind.at=now;windHeld=true;}
+ b(v.windTrueBoat,raw.windTrueBoat,DisplayBuffer::FastHold,windHeld);
+ b(v.windTrueWater,raw.windTrueWater,DisplayBuffer::FastHold,windHeld);
+ b(v.heading,raw.heading,DisplayBuffer::FastHold,headingHeld);
+ b(v.variation,raw.variation,DisplayBuffer::FastHold,headingHeld);
+ b(v.gps,raw.gps,DisplayBuffer::FastHold,speedHeld);
+ b(v.waterSpeed,raw.waterSpeed,DisplayBuffer::FastHold,speedHeld);
+ b(v.depth,raw.depth,DisplayBuffer::DepthHold,depthHeld);
+ b(v.waypoint,raw.waypoint,DisplayBuffer::WaypointHold,waypointHeld);
+ b(v.airTemp,raw.airTemp,DisplayBuffer::WeatherHold,weatherHeld);
+ b(v.airHumidity,raw.airHumidity,DisplayBuffer::WeatherHold,weatherHeld);
+ b(v.baroPressure,raw.baroPressure,DisplayBuffer::WeatherHold,weatherHeld);
+ b(v.dewPoint,raw.dewPoint,DisplayBuffer::WeatherHold,weatherHeld);
+ displayHeld|=waypointHeld||headingHeld||depthHeld||windHeld||speedHeld||weatherHeld;
+ return v;
+}
 float mix(float a,float b,float f){return a+(b-a)*f;}
 uint8_t ch(float v){return uint8_t(fmaxf(0,fminf(255,v)));}
 lv_obj_t* text(lv_obj_t* p,const char* t,const lv_font_t* f,int x,int y,uint32_t col=0xffffff){
@@ -110,6 +138,7 @@ void show(int i,float speed,float angle,const char* reason){
 void gatewaySettings(lv_event_t*);
 void openAlign(lv_event_t*);
 void openSensorSettings(lv_event_t*);
+void openMaster(lv_event_t*);
 void gatewayBoot();
 void gatewayPoll();
 void gatewayPublish(uint32_t now,const Nav& n,float mag,float aws,float awa,float tws,float twa,float sog);
@@ -121,7 +150,7 @@ void brightnessChangedEvent(lv_event_t* e){
  Set_Backlight(brightness);char b[32];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));lv_label_set_text(brightnessLabel,b);center(brightnessLabel,153);
  brightnessDirty=true;brightnessChanged=millis();
 }
-void saveDisplay(){Preferences p;if(p.begin("v013display",false)){p.putUChar("palette",paletteMode);p.putBool("distance",distanceMode);p.putUChar("damping",dampingTenths);p.putUChar("nogo",noGo);p.putBool("autoVMG",polarAutoNoGo);p.putUChar("mount",mountYaw);p.end();}}
+void saveDisplay(){Preferences p;if(p.begin("v013display",false)){p.putUChar("palette",paletteMode);p.putBool("distance",distanceMode);p.putUChar("damping",dampingTenths);p.putUChar("nogo",noGo);p.putBool("autoVMG",polarAutoNoGo);p.putUChar("mount34",mountYaw);p.end();}}
 void selectPalette(lv_event_t* e){paletteMode=lv_dropdown_get_selected(lv_event_get_target(e));recolor();saveDisplay();}
 void selectDistance(lv_event_t* e){distanceMode=lv_obj_has_state(lv_event_get_target(e),LV_STATE_CHECKED);saveDisplay();}
 lv_obj_t *dampText=nullptr,*noGoText=nullptr;
@@ -136,17 +165,14 @@ void noGoChange(lv_event_t* e){
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY SETTINGS · V0.33",&inter_24,240,24);
+ text(controls,"DISPLAY SETTINGS · V0.34",&inter_24,240,24);
  text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
  char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);
  auto slider=lv_slider_create(controls);lv_obj_set_size(slider,400,12);lv_obj_set_pos(slider,40,177);lv_slider_set_range(slider,5,100);lv_slider_set_value(slider,brightness,LV_ANIM_OFF);lv_obj_add_event_cb(slider,brightnessChangedEvent,LV_EVENT_VALUE_CHANGED,nullptr);
  snprintf(b,sizeof b,"DAMPING %.1f s",dampingTenths*.1f);dampText=text(controls,b,&inter_16,240,216);auto d=lv_slider_create(controls);lv_obj_set_size(d,400,12);lv_obj_set_pos(d,40,239);lv_slider_set_range(d,0,20);lv_slider_set_value(d,dampingTenths,LV_ANIM_OFF);lv_obj_add_event_cb(d,dampingChange,LV_EVENT_RELEASED,nullptr);
  noGoText=text(controls,"NO-GO ZONE",&inter_16,92,288);auto n=lv_dropdown_create(controls);lv_dropdown_set_options(n,"AUTO POLAR / VMG\nMANUAL 25°\nMANUAL 26°\nMANUAL 27°\nMANUAL 28°\nMANUAL 29°\nMANUAL 30°\nMANUAL 31°\nMANUAL 32°\nMANUAL 33°\nMANUAL 34°\nMANUAL 35°\nMANUAL 36°\nMANUAL 37°\nMANUAL 38°\nMANUAL 39°\nMANUAL 40°\nMANUAL 41°\nMANUAL 42°\nMANUAL 43°\nMANUAL 44°\nMANUAL 45°\nMANUAL 46°\nMANUAL 47°\nMANUAL 48°\nMANUAL 49°\nMANUAL 50°\nMANUAL 51°\nMANUAL 52°\nMANUAL 53°\nMANUAL 54°\nMANUAL 55°\nMANUAL 56°\nMANUAL 57°\nMANUAL 58°\nMANUAL 59°\nMANUAL 60°");lv_obj_set_size(n,230,42);lv_obj_set_pos(n,224,267);lv_dropdown_set_selected(n,polarAutoNoGo?0:unsigned(noGo-24));lv_obj_add_event_cb(n,noGoChange,LV_EVENT_VALUE_CHANGED,nullptr);
- text(controls,"+Y BOW / +X STBD",&inter_16,103,347);auto sb=lv_btn_create(controls);lv_obj_set_size(sb,230,42);lv_obj_set_pos(sb,224,327);lv_obj_add_event_cb(sb,openSensorSettings,LV_EVENT_CLICKED,nullptr);auto sl=lv_label_create(sb);lv_label_set_text(sl,"SENSORS / N2K");lv_obj_center(sl);
- auto wifi=lv_btn_create(controls);lv_obj_set_size(wifi,148,65);lv_obj_set_pos(wifi,8,393);lv_obj_add_event_cb(wifi,gatewaySettings,LV_EVENT_CLICKED,nullptr);auto wl=lv_label_create(wifi);lv_label_set_text(wl,"WI-FI");lv_obj_set_style_text_font(wl,&inter_24,0);lv_obj_center(wl);
- auto align=lv_btn_create(controls);lv_obj_set_size(align,148,65);lv_obj_set_pos(align,166,393);lv_obj_add_event_cb(align,openAlign,LV_EVENT_CLICKED,nullptr);auto al=lv_label_create(align);lv_label_set_text(al,"COMPASS\nALIGN");lv_obj_set_style_text_font(al,&inter_16,0);lv_obj_set_style_text_align(al,LV_TEXT_ALIGN_CENTER,0);lv_obj_center(al);
- auto back=lv_btn_create(controls);lv_obj_set_size(back,148,65);lv_obj_set_pos(back,324,393);lv_obj_add_event_cb(back,closeControls,LV_EVENT_CLICKED,nullptr);auto l=lv_label_create(back);lv_label_set_text(l,"RETURN");lv_obj_set_style_text_font(l,&inter_24,0);lv_obj_center(l);
+ auto back=lv_btn_create(controls);lv_obj_set_size(back,440,65);lv_obj_set_pos(back,20,393);lv_obj_add_event_cb(back,closeControls,LV_EVENT_CLICKED,nullptr);auto l=lv_label_create(back);lv_label_set_text(l,"BACK TO SETUP");lv_obj_set_style_text_font(l,&inter_24,0);lv_obj_center(l);
  lv_obj_add_flag(controls,LV_OBJ_FLAG_HIDDEN);
 }
 // Depth history is stored in raw transducer metres, so changing calibration
@@ -237,7 +263,7 @@ void renderDepth(uint32_t now,float sog,float raw,bool held,uint32_t age){
  lv_label_set_text(depthValue,b);center(depthValue,282);
  // A short dropout is visually indistinguishable from the last live reading.
  // After five seconds, alternate amber with the normal colour at 1 Hz.
- bool stale=held&&age>=5000;
+ bool stale=held;
  uint32_t normalColor=isfinite(clearance)&&clearance<=1?AndroidPalette::shallow:AndroidPalette::depth;
  bool amberPhase=stale;
  lv_obj_set_style_text_color(depthValue,lv_color_hex(amberPhase?0xffbb45:normalColor),0);
@@ -556,9 +582,10 @@ void pollPolar(uint32_t now,const Nav& n,float tws,float twa,float sog,bool moto
 #include "marine_gateway.h"
 #include "marine_v013.h"
 #include "marine_ais_ui.h"
+#include "MasterMenu.h"
 void gesture(lv_event_t* e){
  auto in=lv_indev_get_act();if(!in)return;
- auto dir=lv_indev_get_gesture_dir(in);if(lv_scr_act()==pages[3]&&dir==LV_DIR_TOP){lv_indev_wait_release(in);aisOpenList(nullptr);return;}if(lv_scr_act()==pages[6]&&dir==LV_DIR_TOP){lv_indev_wait_release(in);openCal(nullptr);return;}if(calPage&&lv_scr_act()==calPage)return;if(dir==LV_DIR_BOTTOM&&controls){lv_indev_wait_release(in);lv_obj_clear_flag(controls,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(controls);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[4]){lv_indev_wait_release(in);openDepth(nullptr);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[5]){lv_indev_wait_release(in);openWardrobe(nullptr);return;}if(dir!=LV_DIR_LEFT&&dir!=LV_DIR_RIGHT)return;
+ auto dir=lv_indev_get_gesture_dir(in);if(lv_scr_act()==pages[3]&&dir==LV_DIR_TOP){lv_indev_wait_release(in);aisOpenList(nullptr);return;}if(calPage&&lv_scr_act()==calPage)return;if(dir==LV_DIR_BOTTOM){lv_indev_wait_release(in);openMaster(nullptr);return;}if(dir==LV_DIR_TOP&&lv_scr_act()==pages[5]){lv_indev_wait_release(in);openWardrobe(nullptr);return;}if(dir!=LV_DIR_LEFT&&dir!=LV_DIR_RIGHT)return;
  int i=0;while(i<PAGE_COUNT-1&&pages[i]!=lv_scr_act())i++;
  const int order[]={6,10,0,1,4,3,2,7,5,8,9};int pos=0;while(pos<PAGE_COUNT-1&&order[pos]!=i)pos++;int n=order[(pos+(dir==LV_DIR_LEFT?1:PAGE_COUNT-1))%PAGE_COUNT];
  lv_indev_wait_release(in);lv_obj_invalidate(pages[n]);lv_scr_load_anim(pages[n],dir==LV_DIR_LEFT?LV_SCR_LOAD_ANIM_MOVE_LEFT:LV_SCR_LOAD_ANIM_MOVE_RIGHT,240,0,false);
@@ -585,10 +612,10 @@ void marine_wifi_forward(uint32_t p,uint8_t src,uint8_t dst,uint8_t pri,const ui
 // A single snapshot protects paired angles/speeds and timestamps across cores.
 void instrument_receive(uint32_t p,const uint8_t* b,int len){
  portENTER_CRITICAL(&mux);
- if(p==130306){auto w=decodeWind130306(b,len);live.windPackets++;live.windReference=w.reference;live.windLastAt=millis();if(w.apparent){live.apparentPackets++;store(live.wind,w.speed,w.angle,0,isfinite(w.speed)||isfinite(w.angle));}
+ if(p==130306){auto w=decodeWind130306(b,len);live.windPackets++;live.windReference=w.reference;live.windLastAt=millis();if(w.apparent){live.apparentPackets++;auto previous=live.wind;store(live.wind,w.speed,w.angle,0,isfinite(w.speed)||isfinite(w.angle));if(previous.good&&isfinite(previous.goodA)&&isfinite(previous.goodB)&&(!isfinite(w.speed)||!isfinite(w.angle))){live.wind.goodA=previous.goodA;live.wind.goodB=previous.goodB;live.wind.goodC=previous.goodC;live.wind.goodAt=previous.goodAt;live.wind.good=true;}}
  else if(w.reference==3||w.reference==4){auto t=decodeRelativeTrueWind130306(b,len);auto& dst=t.reference==4?live.windTrueWater:live.windTrueBoat;store(dst,t.speed,t.angle,0,isfinite(t.speed)&&isfinite(t.angle));}}
- else if(p==129284){auto w=decode129284(b,len);live.waypointPackets++;live.waypointLat=w.lat;live.waypointLon=w.lon;store(live.waypoint,w.bearing,w.ref,0,w.valid);}
- else if(p==129283&&len>=2&&((b[1]>>6)&3)==1){live.waypoint.valid=false;live.waypointLat=live.waypointLon=NAN;}
+ else if(p==129284){auto w=decode129284(b,len);live.waypointPackets++;if(w.id<0xfffffffdU&&w.id!=live.waypointId){live.waypoint=Sample{};live.waypointLat=live.waypointLon=NAN;live.waypointId=w.id;}if(w.valid){if(isfinite(w.lat)&&isfinite(w.lon)){live.waypointLat=w.lat;live.waypointLon=w.lon;}else if(!isfinite(w.bearing)){live.waypointLat=live.waypointLon=NAN;}}store(live.waypoint,w.bearing,w.ref,0,w.valid);}
+ else if(p==129283&&len>=2&&((b[1]>>6)&3)==1){live.waypoint=Sample{};live.waypointId=0xffffffffu;live.waypointLat=live.waypointLon=NAN;}
  else if(p==127250&&len>=8){auto h=u16(b+1);int16_t v=int16_t(u16(b+5));unsigned ref=b[7]&3;store(live.heading,h*.0001f/RAD,ref,v<32766? v*.0001f/RAD:NAN,angleOK(h)&&ref<=1);}
  else if(p>=130310&&p<=130316){auto w=WeatherRx::decode(p,b,len);
   if(isfinite(w.temp))store(live.airTemp,w.temp,0,0,true);
@@ -650,7 +677,7 @@ void renderFourMetrics(float sog,float aws,float heading,bool magnetic,float raw
 void instrument_begin(){
  styled=psArray<Styled>(1200);history=psArray<DepthPoint>(HIST);polar=psArray<PolarData>(1);compactPolar=psArray<CompactPolar>(1);polarLoadScratch=psArray<PolarData>(1);
  WiFi.persistent(false);WiFi.softAPdisconnect(true);WiFi.disconnect(true);WiFi.mode(WIFI_OFF);
- {Preferences p;if(p.begin("winddisplay",true)){brightness=p.getUChar("brightness",100);p.end();}if(brightness<5||brightness>100)brightness=100;}Set_Backlight(brightness);buzzer_mode=1;{Preferences p;if(p.begin("v013display",true)){paletteMode=p.getUChar("palette",0);distanceMode=p.getBool("distance",false);dampingTenths=p.getUChar("damping",4);noGo=p.getUChar("nogo",35);polarAutoNoGo=p.getBool("autoVMG",true);/* Fixed mounting; ignore legacy saved mount selection. */p.end();}if(paletteMode>2)paletteMode=0;if(noGo<25||noGo>60)noGo=35;if(dampingTenths>20)dampingTenths=4;}
+ {Preferences p;if(p.begin("winddisplay",true)){brightness=p.getUChar("brightness",100);p.end();}if(brightness<5||brightness>100)brightness=100;}Set_Backlight(brightness);buzzer_mode=1;{Preferences p;if(p.begin("v013display",true)){paletteMode=p.getUChar("palette",0);distanceMode=p.getBool("distance",false);dampingTenths=p.getUChar("damping",4);noGo=p.getUChar("nogo",35);polarAutoNoGo=p.getBool("autoVMG",true);mountYaw=p.getUChar("mount34",0);if(mountYaw>=24)mountYaw=0;p.end();}if(paletteMode>2)paletteMode=0;if(noGo<25||noGo>60)noGo=35;if(dampingTenths>20)dampingTenths=4;}
  for(int i=0;i<PAGE_COUNT;i++){pages[i]=lv_obj_create(NULL);lv_obj_clear_flag(pages[i],LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);lv_obj_add_flag(pages[i],LV_OBJ_FLAG_CLICKABLE);lv_obj_set_style_bg_color(pages[i],lv_color_black(),0);lv_obj_set_style_bg_opa(pages[i],LV_OPA_COVER,0);lv_obj_set_style_pad_all(pages[i],0,0);lv_obj_add_event_cb(pages[i],gesture,LV_EVENT_GESTURE,nullptr);}
  ui_Screen1=pages[0];ui_Screen2=pages[1];ui_Screen3=pages[2];ui_Screen4=pages[3];
  screen_configs[2].display_type=DISPLAY_TYPE_ANCHOR;screen_configs[3].display_type=DISPLAY_TYPE_AIS;
@@ -667,7 +694,7 @@ void instrument_begin(){
 void instrument_poll(){
  gatewayPoll();if(!gatewayClient()){pollSensors();updateSensorSnapshot();}ais_display_poll();
  static uint32_t last=0,lastAnchor=0;
- uint32_t now=millis();if(brightnessDirty&&now-brightnessChanged>=1200){Preferences p;if(p.begin("winddisplay",false)){p.putUChar("brightness",brightness);p.end();}brightnessDirty=false;}if(now-last<150)return;last=now;refreshAlign();if(sensorPanel&&!lv_obj_has_flag(sensorPanel,LV_OBJ_FLAG_HIDDEN))refreshSensorSettings();
+ uint32_t now=millis();if(brightnessDirty&&now-brightnessChanged>=1200){Preferences p;if(p.begin("winddisplay",false)){p.putUChar("brightness",brightness);p.end();}brightnessDirty=false;}if(now-last<80)return;float dt=last?fminf(1,(now-last)*.001f):.08f;last=now;refreshAlign();if(sensorPanel&&!lv_obj_has_flag(sensorPanel,LV_OBJ_FLAG_HIDDEN))refreshSensorSettings();
  Nav n;bool motor;portENTER_CRITICAL(&mux);n=live;motor=engineRunSeen&&uint32_t(now-lastEngineRun)<10000;portEXIT_CRITICAL(&mux);
  now=millis(); // sample timestamp cannot be newer than snapshot clock
  float h=trueHeading(n,now),c=trueCog(n,now),s=fresh(n.gps,now)?n.gps.b:NAN;
@@ -718,21 +745,35 @@ void instrument_poll(){
    else {polarPct=ApplesPolar::percent(pw,pa,actual);polarReason=polarWaterBasis?"STW POLAR":"GPS EST.";}
  }else {polarReason="COMPASS CALIBRATING";
  }
- uint32_t frameStart=micros();updateV013(now,n,mag,aws,awa,tws,twa,s);
- if(lv_scr_act()==pages[0])show(0,aws,displayAwa,windPair?"":!isfinite(aws)&&!isfinite(awa)?"NO WIND DATA":!isfinite(aws)?"NO WIND SPEED":"NO WIND ANGLE");
- if(lv_scr_act()==pages[1])show(1,tws,displayTwa,why);
+ uint32_t frameStart=micros();
  float lat=fresh(n.position,now)?n.position.a:NAN,lon=fresh(n.position,now)?n.position.b:NAN;
  float depth=fresh(n.depth,now)?n.depth.a:NAN;
- // Bridge brief dropouts using the last actual measurement, not the last
- // invalid message. After five seconds without valid data, record a gap.
- bool held=!isfinite(depth)&&n.lastGoodDepth.valid;
- uint32_t depthAge=n.lastGoodDepth.valid?uint32_t(now-n.lastGoodDepth.at):0;
- float shown=held?n.lastGoodDepth.a:depth;
- float graphDepth=held&&depthAge<5000?n.lastGoodDepth.a:depth;
- captureDepth(now,graphDepth);
- if(lv_scr_act()==pages[4])renderDepth(now,s,shown,held,held?uint32_t(now-n.lastGoodDepth.at):0);
- if(lv_scr_act()==pages[10])renderFourMetrics(s,aws,swing.phase==CompassSwing::Idle?(isfinite(mag)?mag:h):NAN,isfinite(mag),dashboardDepthHold(n.lastGoodDepth.valid,n.lastGoodDepth.a,n.lastGoodDepth.at,now));
+ rawDisplayNav=n;auto view=displayNav(n,now);
+ static DisplayBuffer::Hold trueSpeed,trueAngle;
+ static DisplayBuffer::Filter smoothSog,smoothAws,smoothAwa,smoothTws,smoothTwa,smoothMag,smoothTrue;
+ trueSpeed.set(tws,now);trueAngle.set(twa,now);
+ float vs=smoothSog.step(fresh(view.gps,now)?view.gps.b:NAN,dt,dampingTenths*.1f);
+ float va=smoothAws.step(fresh(view.wind,now)?view.wind.a:NAN,dt,dampingTenths*.1f);
+ float vang=smoothAwa.step(fresh(view.wind,now)?view.wind.b:NAN,dt,dampingTenths*.1f,true);
+ float vt=smoothTws.step(trueSpeed.get(now,DisplayBuffer::FastHold),dt,dampingTenths*.1f);
+ float vta=smoothTwa.step(trueAngle.get(now,DisplayBuffer::FastHold),dt,dampingTenths*.1f,true);
+ if((!isfinite(tws)&&isfinite(vt))||(!isfinite(twa)&&isfinite(vta)))displayHeld=windHeld=true;
+ float vm=smoothMag.step(magneticHeading(view,now),dt,dampingTenths*.1f,true);
+ float vh=smoothTrue.step(trueHeading(view,now),dt,dampingTenths*.1f,true);
+ if(fresh(view.heading,now)&&view.heading.b==0)view.heading.a=vh;
+ // Keep recording, graph history, AIS/anchor and the Wi-Fi stream on real measurements.
+ captureDepth(now,depth);
  pollPolar(now,n,tws,twa,s,motor);
+ updateV013(now,view,vm,va,vang,vt,vta,vs);
+ if(lv_scr_act()==pages[0])show(0,va,displayAwa,windHeld?"HELD WIND":isfinite(va)&&isfinite(vang)?"":"NO WIND DATA");
+ if(lv_scr_act()==pages[1])show(1,vt,displayTwa,windHeld?"HELD WIND":why);
+ static DisplayBuffer::Filter depthFilter;float rawShown=fresh(view.depth,now)?view.depth.a:NAN;
+ // Never damp a shallowing seabed; only smooth recovery toward deeper values.
+ if(isfinite(rawShown)&&isfinite(depthFilter.value)&&rawShown<depthFilter.value)depthFilter.value=rawShown;
+ float shown=depthFilter.step(rawShown,dt,dampingTenths*.1f);
+ if(lv_scr_act()==pages[4])renderDepth(now,vs,shown,depthHeld,depthHeld?uint32_t(now-n.depth.goodAt):0);
+ if(lv_scr_act()==pages[10])renderFourMetrics(vs,va,swing.phase==CompassSwing::Idle?(isfinite(vm)?vm:vh):NAN,isfinite(vm),shown);
+ updateHoldNotice();
  // Keep anchor monitoring running even when another page is displayed.
  if(now-lastAnchor>=1000){lastAnchor=now;anchor_display_update(2,lat,lon,c,s,depth);}
  if(lv_scr_act()==pages[3]){

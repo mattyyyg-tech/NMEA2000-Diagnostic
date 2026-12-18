@@ -1,0 +1,79 @@
+// Central setup, existing panels remain authoritative for saving settings.
+lv_obj_t *masterMenu=nullptr,*imuMenu=nullptr,*mountChoice=nullptr,*mountStatus=nullptr,*holdNotice=nullptr;
+void closeMaster(lv_event_t*){hide(masterMenu,true);}
+void closeImuMenu(lv_event_t*){hide(imuMenu,true);}
+void showDisplayMenu(lv_event_t*){hide(controls,false);lv_obj_move_foreground(controls);}
+void showDiagnostics(lv_event_t*){closeMaster(nullptr);lv_scr_load(pages[8]);}
+void showPerformance(lv_event_t*){closeMaster(nullptr);lv_scr_load(pages[9]);}
+void saveMount(lv_event_t*){
+ if(gatewayClient()){lv_label_set_text(mountStatus,"SET ORIENTATION ON MASTER");return;}
+ const unsigned m=lv_dropdown_get_selected(mountChoice);
+ if(m>=24)return;
+ if(m==unsigned(mountYaw)){lv_label_set_text(mountStatus,"ORIENTATION ALREADY SAVED");return;}
+ Preferences p;bool ok=false;
+ if(p.begin("v013display",false)){ok=p.putUChar("mount34",m)==1;p.end();}
+ if(!ok){lv_label_set_text(mountStatus,"SAVE FAILED");return;}
+ mountYaw=m;alignOffset=NAN;alignMount=-1;
+ // Invalidate the previous mount's saved alignment so it cannot be silently reused.
+ if(p.begin("stcompass",false)){p.putUInt("align",0);p.end();}
+ compassMountChanged=true;imuSeen=gyroSeen=false;STBringup::gravityValid=false;
+ displayHeel=NAN;updateSensorSnapshot();
+ lv_label_set_text(mountStatus,"SAVED - REALIGN COMPASS");
+}
+void openImuMenu(lv_event_t*){
+ if(!imuMenu){
+  imuMenu=lv_obj_create(lv_layer_top());lv_obj_set_size(imuMenu,480,480);lv_obj_set_pos(imuMenu,0,0);
+  lv_obj_clear_flag(imuMenu,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_set_style_pad_all(imuMenu,0,0);lv_obj_set_style_radius(imuMenu,0,0);lv_obj_set_style_border_width(imuMenu,0,0);
+  lv_obj_set_style_bg_color(imuMenu,lv_color_hex(AndroidPalette::settings),0);lv_obj_set_style_bg_opa(imuMenu,LV_OPA_COVER,0);
+  text(imuMenu,"IMU / COMPASS",&inter_24,240,30);
+  text(imuMenu,"SELECT BOARD AXIS POINTING BOW / UP",&inter_16,240,70);
+  mountChoice=lv_dropdown_create(imuMenu);
+  lv_dropdown_set_options(mountChoice,"+Y bow / +Z up (flat)\n+X bow / +Z up (flat)\n-Y bow / +Z up (flat)\n-X bow / +Z up (flat)\n+Z bow / +Y up (vertical)\n-Z bow / +Y up (vertical)\n+Z bow / -Y up (vertical)\n-Z bow / -Y up (vertical)\n+Y bow / -Z up\n+X bow / -Z up\n-Y bow / -Z up\n-X bow / -Z up\n+X bow / +Y up\n-X bow / +Y up\n+X bow / -Y up\n-X bow / -Y up\n+Z bow / +X up\n-Z bow / +X up\n+Y bow / +X up\n-Y bow / +X up\n+Z bow / -X up\n-Z bow / -X up\n+Y bow / -X up\n-Y bow / -X up");
+  lv_obj_set_size(mountChoice,440,55);lv_obj_set_pos(mountChoice,20,93);lv_dropdown_set_dir(mountChoice,LV_DIR_BOTTOM);
+  text(imuMenu,"Use board axis marks. +Z = component side.",&inter_16,240,174);
+  mountStatus=text(imuMenu,"",&inter_16,240,202,0xffbb45);
+  depthButton(imuMenu,"SAVE ORIENTATION",20,224,440,60,saveMount);
+  depthButton(imuMenu,"COMPASS ALIGNMENT",20,297,440,65,openAlign);
+  depthButton(imuMenu,"BACK TO SETUP",20,399,440,60,closeImuMenu);
+ }
+ lv_dropdown_set_selected(mountChoice,mountYaw);lv_label_set_text(mountStatus,gatewayClient()?"SET ON WIRED MASTER":"CHECK LEVEL / HEADING AFTER CHANGE");
+ hide(imuMenu,false);lv_obj_move_foreground(imuMenu);
+}
+void menuTile(const char* icon,const char* label,int x,int y,lv_event_cb_t cb){
+ auto b=lv_btn_create(masterMenu);lv_obj_set_size(b,220,104);lv_obj_set_pos(b,x,y);lv_obj_set_style_bg_color(b,lv_color_hex(0x263c50),0);
+ auto i=lv_label_create(b);lv_label_set_text(i,icon);lv_obj_align(i,LV_ALIGN_TOP_MID,0,9);
+ auto l=lv_label_create(b);lv_label_set_text(l,label);lv_obj_set_style_text_font(l,&inter_16,0);lv_obj_align(l,LV_ALIGN_BOTTOM_MID,0,-9);
+ lv_obj_add_event_cb(b,cb,LV_EVENT_CLICKED,nullptr);
+}
+void openMaster(lv_event_t*){
+ if(!masterMenu){
+  masterMenu=lv_obj_create(lv_layer_top());lv_obj_set_size(masterMenu,480,480);lv_obj_set_pos(masterMenu,0,0);
+  lv_obj_clear_flag(masterMenu,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_set_style_pad_all(masterMenu,0,0);lv_obj_set_style_radius(masterMenu,0,0);lv_obj_set_style_border_width(masterMenu,0,0);
+  lv_obj_set_style_bg_color(masterMenu,lv_color_hex(AndroidPalette::settings),0);lv_obj_set_style_bg_opa(masterMenu,LV_OPA_COVER,0);
+  text(masterMenu,"MASTER SETUP · V0.34",&inter_24,240,25);
+  menuTile(LV_SYMBOL_SETTINGS,"IMU / COMPASS",12,52,openImuMenu);
+  menuTile(LV_SYMBOL_DOWN,"DEPTH OFFSET",248,52,openDepth);
+  menuTile(LV_SYMBOL_IMAGE,"DISPLAY / DAMPING",12,162,showDisplayMenu);
+  menuTile(LV_SYMBOL_REFRESH,"WEATHER / NMEA",248,162,openSensorSettings);
+  menuTile(LV_SYMBOL_WIFI,"WI-FI GATEWAY",12,272,gatewaySettings);
+  menuTile(LV_SYMBOL_EDIT,"SAILS / POLARS",248,272,openWardrobe);
+  auto diag=depthButton(masterMenu,"DIAGNOSTICS",12,383,148,48,showDiagnostics);lv_obj_set_style_text_font(lv_obj_get_child(diag,0),&inter_16,0);
+  depthButton(masterMenu,"SYSTEM",166,383,148,48,showPerformance);
+  depthButton(masterMenu,"RETURN",320,383,148,48,closeMaster);
+ }
+ hide(masterMenu,false);lv_obj_move_foreground(masterMenu);
+}
+void updateHoldNotice(){
+ auto p=lv_scr_act();
+ const bool eligible=p==pages[0]||p==pages[1]||p==pages[4]||p==pages[6]||p==pages[7]||p==pages[10];
+ const bool relevant=p==pages[0]||p==pages[1]?windHeld:p==pages[4]?(depthHeld||speedHeld):p==pages[6]?(windHeld||headingHeld||localHeadingHeld||heelHeld||waypointHeld):p==pages[7]?weatherHeld:p==pages[10]?(windHeld||headingHeld||speedHeld||depthHeld):false;
+ if(!holdNotice){holdNotice=text(lv_layer_top(),"HELD DATA - CHECK SOURCE",&inter_16,240,9,0xffbb45);lv_obj_set_style_bg_color(holdNotice,lv_color_black(),0);lv_obj_set_style_bg_opa(holdNotice,LV_OPA_COVER,0);lv_obj_clear_flag(holdNotice,LV_OBJ_FLAG_CLICKABLE);}
+ // Setup panels should never be covered by a data warning.
+ hide(holdNotice,!eligible||!relevant||(masterMenu&&!lv_obj_has_flag(masterMenu,LV_OBJ_FLAG_HIDDEN))||
+  (controls&&!lv_obj_has_flag(controls,LV_OBJ_FLAG_HIDDEN))||(depthPanel&&!lv_obj_has_flag(depthPanel,LV_OBJ_FLAG_HIDDEN))||
+  (imuMenu&&!lv_obj_has_flag(imuMenu,LV_OBJ_FLAG_HIDDEN))||(alignPanel&&!lv_obj_has_flag(alignPanel,LV_OBJ_FLAG_HIDDEN))||
+  (sensorPanel&&!lv_obj_has_flag(sensorPanel,LV_OBJ_FLAG_HIDDEN))||gwPanel||(wardrobe&&!lv_obj_has_flag(wardrobe,LV_OBJ_FLAG_HIDDEN)));
+ if(!lv_obj_has_flag(holdNotice,LV_OBJ_FLAG_HIDDEN)){lv_obj_move_foreground(holdNotice);center(holdNotice,9);}
+}

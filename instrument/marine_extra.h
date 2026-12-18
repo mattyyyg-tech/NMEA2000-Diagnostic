@@ -19,8 +19,9 @@ lv_obj_t* diagRows[7]={};lv_obj_t* windDiag=nullptr;lv_obj_t *heelBall=nullptr,*
 uint32_t pressureLog=0;float displayAwa=NAN,displayTwa=NAN,displayHeel=NAN;uint32_t lastSmooth=0;
 float magneticHeading(const Nav& n,uint32_t now);
 struct Axis3{float x,y,z;};
-Axis3 forwardAxis(){static const Axis3 f[]={{0,1,0},{1,0,0},{0,-1,0},{-1,0,0},{0,0,1},{0,0,-1},{0,0,1},{0,0,-1}};return f[mountYaw];}
-Axis3 upAxis(){static const Axis3 u[]={{0,0,1},{0,0,1},{0,0,1},{0,0,1},{0,1,0},{0,1,0},{0,-1,0},{0,-1,0}};return u[mountYaw];}
+Axis3 forwardAxis(){auto a=DisplayBuffer::mounting(mountYaw).forward;return {a.x,a.y,a.z};}
+Axis3 upAxis(){auto a=DisplayBuffer::mounting(mountYaw).up;return {a.x,a.y,a.z};}
+bool compassMountChanged=false;
 Axis3 crossAxis(Axis3 a,Axis3 b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 Axis3 rotateAxis(Axis3 a,float x,float y,float z,float w){return {(1-2*(y*y+z*z))*a.x+2*(x*y-z*w)*a.y+2*(x*z+y*w)*a.z,2*(x*y+z*w)*a.x+(1-2*(x*x+z*z))*a.y+2*(y*z-x*w)*a.z,2*(x*z-y*w)*a.x+2*(y*z+x*w)*a.y+(1-2*(x*x+y*y))*a.z};}
 
@@ -141,12 +142,28 @@ float experimentalMag(uint32_t now){
  return STHeading::heading(magRaw,gravity,forwardAxis());
 }
 float displayIMUHeading(uint32_t now){return STHeading::aligned(experimentalMag(now),activeAlignment());}
+DisplayBuffer::Hold localHeadingHold,localHeelHold;
+DisplayBuffer::Filter localHeadingFilter,localHeelFilter;
+float viewLocalHeading=NAN;bool localHeadingHeld=false;
+void updateLocalView(uint32_t now,float dt){
+ static int previousMount=-1;static float previousAlignment=NAN;
+ float offset=activeAlignment();
+ if(previousMount!=mountYaw||isfinite(previousAlignment)!=isfinite(offset)||(isfinite(offset)&&offset!=previousAlignment)){
+  localHeadingHold.clear();localHeelHold.clear();localHeadingFilter.clear();localHeelFilter.clear();previousMount=mountYaw;previousAlignment=offset;
+ }
+ float raw=displayIMUHeading(now);localHeadingHold.set(raw,now);
+ float rh=imuSeen&&uint32_t(now-imuStamp)<350?heel:NAN;localHeelHold.set(rh,now);
+ viewLocalHeading=localHeadingFilter.step(localHeadingHold.get(now,DisplayBuffer::FastHold),dt,dampingTenths*.1f,true);
+ displayHeel=localHeelFilter.step(localHeelHold.get(now,DisplayBuffer::FastHold),dt,dampingTenths*.1f);
+ localHeadingHeld=!isfinite(raw)&&isfinite(viewLocalHeading);
+ heelHeld=!isfinite(rh)&&isfinite(displayHeel);if(localHeadingHeld||heelHeld)displayHeld=true;
+}
 void loadSensorSettings(){
  Preferences p;if(p.begin("sensortx31",true)){uint32_t v=p.getUInt("config",0);p.end();if((v&0xffff0000u)==0x31000000u&&(v&511u)<=300u){temperatureOffsetTenths=int(v&511u)-150;sensorTxEnabled=v&512u;weatherOutside=v&1024u;}}
 }
 void updateSensorSnapshot(){
  uint32_t now=millis();SensorTx::Sample s={};s.enabled=sensorTxEnabled;s.outside=weatherOutside;
- s.heading=displayIMUHeading(now);s.headingAt=isfinite(s.heading)?STBringup::magStamp:0;s.attAt=imuSeen?imuStamp:0;s.rotAt=gyroSeen?gyroStamp:0;s.envAt=envStamp;
+ s.heading=isfinite(activeAlignment())?displayIMUHeading(now):NAN;s.headingAt=isfinite(s.heading)?STBringup::magStamp:0;s.attAt=imuSeen?imuStamp:0;s.rotAt=gyroSeen?gyroStamp:0;s.envAt=envStamp;
  s.pitch=pitch;s.heel=heel;s.rot=rot;s.temp=temp;s.rh=humidity;s.pressure=pressure;
  if(swing.phase!=CompassSwing::Idle){s.headingAt=s.attAt=s.rotAt=0;}
  portENTER_CRITICAL(&sensorMux);sensorSnapshot=s;portEXIT_CRITICAL(&sensorMux);
@@ -300,16 +317,20 @@ WeatherView weatherView(uint32_t now,const Nav& n){
  return v;
 }
 void updateExtras(uint32_t now,const Nav& n,float mag,float aws,float awa,float tws,float twa,float sog){
- lastSog=isfinite(sog)?sog*KNOTS:NAN;bool local=localHeadingValid(now),att=imuSeen&&now-imuStamp<350;
- auto w=weatherView(now,n);
+ lastSog=isfinite(sog)?sog*KNOTS:NAN;bool local=localHeadingValid(now),att=isfinite(displayHeel);
+ auto w=weatherView(now,rawDisplayNav);
  if(now-pressureLog>=60000){pressureLog=now;bool valid=isfinite(w.p);lv_chart_set_next_value(weatherChart,pressureSeries,valid?int(w.p*10):LV_CHART_POINT_NONE);if((valid||isfinite(w.t)||isfinite(w.rh))&&SD_IsMounted()){File f=SD_MMC.open("/weather-v013.csv",FILE_APPEND);if(f){f.printf("%lu,%.2f,%.2f,%.2f\n",(unsigned long)(now/1000),w.p,w.t,w.rh);f.close();}}}
+ static DisplayBuffer::Hold weatherHolds[4];static DisplayBuffer::Filter weatherFilters[4];static uint32_t lastWeatherDisplay=0;
+ float dt=lastWeatherDisplay?fminf(1,(now-lastWeatherDisplay)*.001f):.08f;lastWeatherDisplay=now;
+ float* fields[]={&w.p,&w.t,&w.rh,&w.dew};
+ for(int i=0;i<4;i++){float raw=*fields[i];weatherHolds[i].set(raw,now);*fields[i]=weatherFilters[i].step(weatherHolds[i].get(now,DisplayBuffer::WeatherHold),dt,dampingTenths*.1f);if(!isfinite(raw)&&isfinite(*fields[i]))weatherHeld=displayHeld=true;}
  auto p=lv_scr_act();
  if(p==pages[6]){drawMainCompass(now,n,mag,aws,awa,tws,twa,att);
  }else if(p==pages[7]){
  labelValue(weatherP,105,"%.1f",w.p);char b[24];snprintf(b,sizeof b,isfinite(w.t)?"%.1f C":"--",w.t);lv_label_set_text(weatherT,b);snprintf(b,sizeof b,isfinite(w.rh)?"%.0f %%":"--",w.rh);lv_label_set_text(weatherH,b);snprintf(b,sizeof b,isfinite(w.dew)?"%.1f C":"--",w.dew);lv_label_set_text(weatherD,b);lv_obj_update_layout(weatherT);lv_obj_update_layout(weatherH);lv_obj_update_layout(weatherD);lv_obj_align(weatherT,LV_ALIGN_TOP_LEFT,80-lv_obj_get_width(weatherT)/2,402);lv_obj_align(weatherH,LV_ALIGN_TOP_LEFT,240-lv_obj_get_width(weatherH)/2,402);lv_obj_align(weatherD,LV_ALIGN_TOP_LEFT,400-lv_obj_get_width(weatherD)/2,402);
  lv_label_set_text(weatherSourceLabel,w.local&&w.network?"24h · LOCAL + NMEA 2000":w.network?"24h · NMEA 2000":w.local?(gatewayClient()?"24h · WI-FI":"24h · LOCAL SENSOR"):"24h · WEATHER DATA LOST");center(weatherSourceLabel,354);
  }else if(p==pages[8]){
- bool valid[]={att,isfinite(w.p)||isfinite(w.t)||isfinite(w.rh),isfinite(aws)&&isfinite(awa),isfinite(sog),fresh(n.depth,now),fresh(n.waypoint,now)};
+ auto& r=rawDisplayNav;auto rw=weatherView(now,r);bool valid[]={imuSeen&&now-imuStamp<350,isfinite(rw.p)||isfinite(rw.t)||isfinite(rw.rh),fresh(r.wind,now)&&isfinite(r.wind.a)&&isfinite(r.wind.b),fresh(r.gps,now),fresh(r.depth,now),fresh(r.waypoint,now)};
  for(int i=0;i<6;i++){lv_label_set_text(diagRows[i],valid[i]?"VALID":"LOST");lv_obj_set_style_text_color(diagRows[i],lv_color_hex(tint(valid[i]?0x55e47d:0xff4a52)),0);lv_obj_align(diagRows[i],LV_ALIGN_TOP_RIGHT,-20,75+i*51);}
  lv_label_set_text(diagRows[1],w.local&&w.network?"MIXED":w.network?"NMEA 2000":w.local?(gatewayClient()?"WI-FI":"LOCAL"):"LOST");lv_obj_align(diagRows[1],LV_ALIGN_TOP_RIGHT,-20,126);
  char wd[80];snprintf(wd,sizeof wd,"130306: %lu / APP: %lu / REF: %u",(unsigned long)n.windPackets,(unsigned long)n.apparentPackets,unsigned(n.windReference));lv_label_set_text(windDiag,wd);center(windDiag,428);if(isfinite(aws)!=isfinite(awa)){lv_label_set_text(diagRows[2],isfinite(aws)?"SPEED ONLY":"ANGLE ONLY");lv_obj_set_style_text_color(diagRows[2],lv_color_hex(tint(0xffbb45)),0);lv_obj_align(diagRows[2],LV_ALIGN_TOP_RIGHT,-20,177);}lv_label_set_text(diagRows[6],!isfinite(displayIMUHeading(now))?"LOST":isfinite(activeAlignment())?"ALIGNED 1 PT":"UNALIGNED");lv_obj_align(diagRows[6],LV_ALIGN_TOP_RIGHT,-20,381);
