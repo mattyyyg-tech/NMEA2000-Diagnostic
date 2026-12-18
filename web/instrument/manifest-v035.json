@@ -1,0 +1,16 @@
+{
+  "name": "Marine Instruments V0.35 (waypoint marker and GPS sunrise/sunset)",
+  "version": "0.35",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "instrument-v0.35-287f038d9d1e.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

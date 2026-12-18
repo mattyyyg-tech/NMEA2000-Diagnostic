@@ -1,6 +1,15 @@
 {
-  "latest": "0.34",
+  "latest": "0.35",
   "releases": [
+    {
+      "version": "0.35",
+      "description": "Restores the yellow waypoint marker, retains valid bearings through incomplete data and handles true/magnetic reference fallback; adds offline GPS sunrise/sunset on the weather page with saved time zone, default UTC+10 and automatic Victorian daylight saving. Experimental; verify before use as a navigation source.",
+      "manifest": "manifest-v035.json",
+      "binary": "instrument-v0.35-287f038d9d1e.bin",
+      "sha256": "287f038d9d1e407264b99bf60e4c7ddca4c4ab92626ca52d67cb81a48a5e83d8",
+      "size": 2877088,
+      "checksum": "SHA256-v035.txt"
+    },
     {
       "version": "0.34",
       "description": "Buffered data across instrument screens, smoother circular heading and waypoint display, swipe-down master setup, compass calibration and selectable up/starboard IMU axes. Experimental; verify before use as a navigation source.",
@@ -36,15 +45,6 @@
       "sha256": "ad90f0f687dac5b251a10d53044d3fb68f9452fe94c58c57757432d2d9247aca",
       "size": 2856272,
       "checksum": "SHA256-v031.txt"
-    },
-    {
-      "version": "0.30",
-      "description": "Experimental tilt-compensated magnetic heading, rotating compass rose and manual alignment. Fixed IMU mount: +Y bow, +X starboard, +Z up. Display only; hardware calibration and direction checks required.",
-      "manifest": "manifest-v030.json",
-      "binary": "instrument-v0.30-b651f9fe95b6.bin",
-      "sha256": "b651f9fe95b6a216ae133ba796d56727369bfe7205ce54eaeae93403d30afc2a",
-      "size": 2850176,
-      "checksum": "SHA256-v030.txt"
     }
   ]
 }
