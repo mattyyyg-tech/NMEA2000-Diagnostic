@@ -1,0 +1,100 @@
+name: Publish verified Marine Instruments V0.34
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v034.yml'
+permissions:
+  actions: read
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Confirm exact successful firmware run
+        id: verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id=50250822891
+          gh run watch "$id" --exit-status --repo "${{ github.repository }}"
+          test "$(gh run view "$id" --json headSha --jq .headSha)" = '097e40effa7a8532b36818062003ae8991543af9'
+          test "$(gh run view "$id" --json conclusion --jq .conclusion)" = success
+          echo "run_id=$id" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: marine-instruments-v034-buffered-setup-test
+          path: /tmp/v034
+          run-id: ${{ steps.verified.outputs.run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+      - name: Verify exact binary and update release selector
+        run: |
+          python - <<'PY'
+          import hashlib,json,shutil
+          from pathlib import Path
+          src=Path('/tmp/v034'); dest=Path('web/instrument')
+          b=(src/'instrument-full.bin').read_bytes()
+          sha=hashlib.sha256(b).hexdigest()
+          assert sha==(src/'SHA256SUMS.txt').read_text().split()[0]
+          assert 0x100000<len(b)<16*1024*1024
+          assert b[0]==0xe9 and b[0x8000:0x8002]==bytes.fromhex('aa50') and b[0x100000]==0xe9
+          m=json.loads((src/'manifest.json').read_text())
+          assert m['version']=='0.34' and m['builds'][0]['chipFamily']=='ESP32-S3' and m['builds'][0]['parts'][0]['offset']==0
+          name='instrument-v0.34-'+sha[:12]+'.bin'
+          m['name']='Marine Instruments V0.34 (buffered display and master setup)'
+          m['builds'][0]['parts'][0]['path']=name
+          (dest/name).write_bytes(b)
+          manifest=json.dumps(m,indent=2)+'\n'
+          checksum=sha+'  '+name+'\n'
+          (dest/'manifest-v034.json').write_text(manifest)
+          (dest/'SHA256-v034.txt').write_text(checksum)
+          p=dest/'releases.json'; index=json.loads(p.read_text())
+          assert index['latest'] in ('0.33','0.34'), 'Unexpected latest version; do not overwrite'
+          previous=[r for r in index['releases'] if r['version']!='0.34']
+          assert any(r['version']=='0.33' for r in previous)
+          entry=dict(version='0.34',description='Buffered data across instrument screens, smoother circular heading and waypoint display, swipe-down master setup, compass calibration and selectable up/starboard IMU axes. Experimental; verify before use as a navigation source.',manifest='manifest-v034.json',binary=name,sha256=sha,size=len(b),checksum='SHA256-v034.txt')
+          p.write_text(json.dumps(dict(latest='0.34',releases=([entry]+previous)[:5]),indent=2)+'\n')
+          (dest/'manifest.json').write_text(manifest)
+          (dest/'SHA256SUMS.txt').write_text(checksum)
+          (dest/'release.json').write_text(json.dumps(dict(version='0.34',source_run=int('${{ steps.verified.outputs.run_id }}'),source_commit='097e40effa7a8532b36818062003ae8991543af9',sha256=sha,hardware_tested=False),indent=2)+'\n')
+          for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
+              shutil.copyfile(src/n,dest/n)
+          root=Path('web/index.html'); s=root.read_text()
+          link='<p><a href="instrument/">Choose a firmware version or restore an earlier release</a></p>'
+          if link not in s:
+              old='<p>Install the published marine instrument suite. See the version and release details before connecting.</p>'
+              assert old in s
+              root.write_text(s.replace(old,old+link,1))
+          print('Verified V0.34',len(b),sha)
+          PY
+      - name: Commit published firmware and release index
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/instrument web/index.html
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish Marine Instruments V0.34 buffered display and master setup experimental build"
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - name: Allow uploaded artifact metadata to settle
+        run: sleep 25
+      - uses: actions/deploy-pages@v4
+        id: deployment
