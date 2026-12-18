@@ -21,7 +21,6 @@ float magneticHeading(const Nav& n,uint32_t now);
 struct Axis3{float x,y,z;};
 Axis3 forwardAxis(){auto a=DisplayBuffer::mounting(mountYaw).forward;return {a.x,a.y,a.z};}
 Axis3 upAxis(){auto a=DisplayBuffer::mounting(mountYaw).up;return {a.x,a.y,a.z};}
-bool compassMountChanged=false;
 Axis3 crossAxis(Axis3 a,Axis3 b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 Axis3 rotateAxis(Axis3 a,float x,float y,float z,float w){return {(1-2*(y*y+z*z))*a.x+2*(x*y-z*w)*a.y+2*(x*z+y*w)*a.z,2*(x*y+z*w)*a.x+(1-2*(x*x+z*z))*a.y+2*(y*z-x*w)*a.z,2*(x*z-y*w)*a.x+2*(y*z+x*w)*a.y+(1-2*(x*x+y*y))*a.z};}
 

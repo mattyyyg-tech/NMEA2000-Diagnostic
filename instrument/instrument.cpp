@@ -80,7 +80,7 @@ bool angleOK(uint16_t v){return v<=62832;}
 float wrap(float a){a=fmodf(a,360.0f);return a<0?a+360:a;}
 bool fresh(const Sample& s,uint32_t now){return s.valid&&uint32_t(now-s.at)<5000;}
 void store(Sample& s,float a,float b,float c,bool valid){s.a=a;s.b=b;s.c=c;s.valid=valid;s.at=millis();if(valid){s.good=true;s.goodA=a;s.goodB=b;s.goodC=c;s.goodAt=s.at;}}
-bool displayHeld=false,waypointHeld=false,headingHeld=false,depthHeld=false,windHeld=false,speedHeld=false,weatherHeld=false,heelHeld=false;
+bool displayHeld=false,waypointHeld=false,headingHeld=false,depthHeld=false,windHeld=false,speedHeld=false,weatherHeld=false,heelHeld=false,polarHeld=false;
 Sample bufferedSample(const Sample& src,uint32_t now,uint32_t limit,bool& held){
  Sample r=src;
  if(!fresh(src,now)&&src.good&&DisplayBuffer::recent(now,src.goodAt,limit)){
@@ -89,7 +89,7 @@ Sample bufferedSample(const Sample& src,uint32_t now,uint32_t limit,bool& held){
  return r;
 }
 Nav displayNav(const Nav& raw,uint32_t now){
- Nav v=raw;displayHeld=waypointHeld=headingHeld=depthHeld=windHeld=speedHeld=weatherHeld=heelHeld=false;
+ Nav v=raw;displayHeld=waypointHeld=headingHeld=depthHeld=windHeld=speedHeld=weatherHeld=heelHeld=polarHeld=false;
  auto b=[&](Sample& out,const Sample& in,uint32_t limit,bool& flag){out=bufferedSample(in,now,limit,flag);};
  b(v.wind,raw.wind,DisplayBuffer::FastHold,windHeld);if((!isfinite(v.wind.a)||!isfinite(v.wind.b))&&raw.wind.good&&isfinite(raw.wind.goodA)&&isfinite(raw.wind.goodB)&&DisplayBuffer::recent(now,raw.wind.goodAt,DisplayBuffer::FastHold)){v.wind.a=raw.wind.goodA;v.wind.b=raw.wind.goodB;v.wind.valid=true;v.wind.at=now;windHeld=true;}
  b(v.windTrueBoat,raw.windTrueBoat,DisplayBuffer::FastHold,windHeld);
@@ -555,7 +555,7 @@ void drawPolar(uint32_t now,const char* status){
  if(isfinite(polarWind)&&isfinite(polarAngle)&&isfinite(polarActual)&&polarActual<=scale&&((polarMode==0)==polarWaterBasis)){
    float a=polarAngle*RAD,r=polarActual*PR/scale;
    int x=PCX+int(r*sinf(a)),y=PCY-int(r*cosf(a));
-   auto col=lv_color_hex(tint(0xffffff));
+   auto col=lv_color_hex(tint(polarHeld?0xffbb45:0xffffff));
    polarLine(x-5,y,x+5,y,col);polarLine(x,y-5,x,y+5,col);
  }
  lv_obj_invalidate(polarCanvas);
@@ -576,7 +576,7 @@ void pollPolar(uint32_t now,const Nav& n,float tws,float twa,float sog,bool moto
  const char* status=activeRig<0?"ORC REFERENCE - SWIPE UP FOR SAILS":!polarRecord?"ORC REFERENCE - RECORDING PAUSED":motor?"PAUSED - ENGINE RUNNING":
    polarMode==0?(!isfinite(stw)?"WAITING FOR WATER SPEED":!isfinite(wa)?"WAITING FOR WIND":"RECORDING STABLE SAILING"):
    (!isfinite(twa)?"WAITING FOR GPS / HEADING":"RECORDING STABLE SAILING");
- if(lv_scr_act()==pages[5])drawPolar(now,status);
+ if(lv_scr_act()==pages[5])drawPolar(now,polarHeld?"HELD LIVE MARKER - RECORDING REQUIRES REAL DATA":status);
 }
 #include "marine_extra.h"
 #include "marine_gateway.h"
@@ -670,7 +670,7 @@ void renderFourMetrics(float sog,float aws,float heading,bool magnetic,float raw
  if(isfinite(clearance))snprintf(b,sizeof b,"%.1f",clearance);else strcpy(b,"--");fourSet(fourValues[3],b,360,355,&inter_72,226);
  lv_obj_set_style_text_color(fourValues[3],lv_color_hex(tint(isfinite(clearance)&&clearance<=1?AndroidPalette::shallow:AndroidPalette::depth)),0);
  
- lv_label_set_text(fourUnits[0],isfinite(polarPct)?(polarWaterBasis?"kn | STW POLAR":"kn | GPS EST."):polarReason);fourPosition(fourUnits[0],120,208);
+ lv_label_set_text(fourUnits[0],polarHeld?"kn | HELD POLAR":isfinite(polarPct)?(polarWaterBasis?"kn | STW POLAR":"kn | GPS EST."):polarReason);fourPosition(fourUnits[0],120,208);
  lv_label_set_text(fourUnits[2],isfinite(heading)?(magnetic?"MAGNETIC / deg":"TRUE / deg"):"HEADING LOST");fourPosition(fourUnits[2],120,448);
  lv_label_set_text(fourUnits[3],!offsetSet?"SET KEEL OFFSET":isfinite(clearance)&&clearance<=1?"SHALLOW / m":"metres");fourPosition(fourUnits[3],360,448);
 }
@@ -750,7 +750,10 @@ void instrument_poll(){
  float depth=fresh(n.depth,now)?n.depth.a:NAN;
  rawDisplayNav=n;auto view=displayNav(n,now);
  static DisplayBuffer::Hold trueSpeed,trueAngle;
- static DisplayBuffer::Filter smoothSog,smoothAws,smoothAwa,smoothTws,smoothTwa,smoothMag,smoothTrue;
+ static DisplayBuffer::Filter smoothSog,smoothAws,smoothAwa,smoothTws,smoothTwa,smoothMag,smoothTrue,waypointFilter;
+ static uint32_t previousWaypoint=0xffffffffu;static float previousWpRef=NAN;
+ if(previousWaypoint!=view.waypointId||previousWpRef!=view.waypoint.b){waypointFilter.clear();previousWaypoint=view.waypointId;previousWpRef=view.waypoint.b;}
+ if(fresh(view.waypoint,now))view.waypoint.a=waypointFilter.step(view.waypoint.a,dt,dampingTenths*.1f,true);else waypointFilter.clear();
  trueSpeed.set(tws,now);trueAngle.set(twa,now);
  float vs=smoothSog.step(fresh(view.gps,now)?view.gps.b:NAN,dt,dampingTenths*.1f);
  float va=smoothAws.step(fresh(view.wind,now)?view.wind.a:NAN,dt,dampingTenths*.1f);
@@ -761,6 +764,26 @@ void instrument_poll(){
  float vm=smoothMag.step(magneticHeading(view,now),dt,dampingTenths*.1f,true);
  float vh=smoothTrue.step(trueHeading(view,now),dt,dampingTenths*.1f,true);
  if(fresh(view.heading,now)&&view.heading.b==0)view.heading.a=vh;
+ // Retain the last complete performance tuple for display only. Never retain an
+ // old performance percentage across an engine start, calibration or invalid polar envelope.
+ static DisplayBuffer::Hold perf[4];static DisplayBuffer::Filter perfFilter[4];
+ static bool perfBasis=false;static bool hadPerf=false;
+ bool complete=isfinite(polarActual)&&isfinite(polarWind)&&isfinite(polarAngle)&&isfinite(polarPct);
+ bool canHold=!motor&&swing.phase==CompassSwing::Idle&&(!isfinite(polarActual)||!isfinite(polarWind)||!isfinite(polarAngle));
+ if((complete&&hadPerf&&perfBasis!=polarWaterBasis)||(!complete&&!canHold)){
+  for(int i=0;i<4;i++){perf[i].clear();perfFilter[i].clear();}hadPerf=false;
+ }
+ if(complete){perfBasis=polarWaterBasis;hadPerf=true;perf[0].set(polarActual,now);perf[1].set(polarWind,now);perf[2].set(polarAngle,now);perf[3].set(polarPct,now);}
+ if(hadPerf&&(complete||canHold)){
+  float values[4];for(int i=0;i<4;i++)values[i]=perfFilter[i].step(perf[i].get(now,DisplayBuffer::FastHold),dt,dampingTenths*.1f,i==2);
+  if(isfinite(values[3])){polarActual=values[0];polarWind=values[1];polarAngle=values[2];polarPct=values[3];polarWaterBasis=perfBasis;polarHeld=!complete;if(polarHeld)polarReason="HELD POLAR";}
+ }
+ static DisplayBuffer::Hold guidance[2];
+ if(isfinite(guidanceWind)&&isfinite(guidanceAngle)){guidance[0].set(guidanceWind,now);guidance[1].set(guidanceAngle,now);}
+ else if(swing.phase==CompassSwing::Idle&&!motor){
+  guidanceWind=guidance[0].get(now,DisplayBuffer::FastHold);guidanceAngle=guidance[1].get(now,DisplayBuffer::FastHold);
+  if(isfinite(guidanceWind)&&isfinite(guidanceAngle))windHeld=true;
+ }else{guidance[0].clear();guidance[1].clear();}
  // Keep recording, graph history, AIS/anchor and the Wi-Fi stream on real measurements.
  captureDepth(now,depth);
  pollPolar(now,n,tws,twa,s,motor);

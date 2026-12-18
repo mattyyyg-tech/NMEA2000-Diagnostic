@@ -16,7 +16,7 @@ void saveMount(lv_event_t*){
  mountYaw=m;alignOffset=NAN;alignMount=-1;
  // Invalidate the previous mount's saved alignment so it cannot be silently reused.
  if(p.begin("stcompass",false)){p.putUInt("align",0);p.end();}
- compassMountChanged=true;imuSeen=gyroSeen=false;STBringup::gravityValid=false;
+ imuSeen=gyroSeen=false;STBringup::gravityValid=false;
  displayHeel=NAN;updateSensorSnapshot();
  lv_label_set_text(mountStatus,"SAVED - REALIGN COMPASS");
 }
@@ -67,8 +67,8 @@ void openMaster(lv_event_t*){
 }
 void updateHoldNotice(){
  auto p=lv_scr_act();
- const bool eligible=p==pages[0]||p==pages[1]||p==pages[4]||p==pages[6]||p==pages[7]||p==pages[10];
- const bool relevant=p==pages[0]||p==pages[1]?windHeld:p==pages[4]?(depthHeld||speedHeld):p==pages[6]?(windHeld||headingHeld||localHeadingHeld||heelHeld||waypointHeld):p==pages[7]?weatherHeld:p==pages[10]?(windHeld||headingHeld||speedHeld||depthHeld):false;
+ const bool eligible=p==pages[0]||p==pages[1]||p==pages[4]||p==pages[5]||p==pages[6]||p==pages[7]||p==pages[10];
+ const bool relevant=p==pages[0]||p==pages[1]?windHeld:p==pages[4]?(depthHeld||speedHeld):p==pages[5]?polarHeld:p==pages[6]?(windHeld||headingHeld||localHeadingHeld||heelHeld||waypointHeld):p==pages[7]?weatherHeld:p==pages[10]?(windHeld||headingHeld||speedHeld||depthHeld||polarHeld):false;
  if(!holdNotice){holdNotice=text(lv_layer_top(),"HELD DATA - CHECK SOURCE",&inter_16,240,9,0xffbb45);lv_obj_set_style_bg_color(holdNotice,lv_color_black(),0);lv_obj_set_style_bg_opa(holdNotice,LV_OPA_COVER,0);lv_obj_clear_flag(holdNotice,LV_OBJ_FLAG_CLICKABLE);}
  // Setup panels should never be covered by a data warning.
  hide(holdNotice,!eligible||!relevant||(masterMenu&&!lv_obj_has_flag(masterMenu,LV_OBJ_FLAG_HIDDEN))||

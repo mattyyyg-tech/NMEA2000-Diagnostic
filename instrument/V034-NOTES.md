@@ -1,6 +1,6 @@
 # V0.34 experimental firmware
 - Display-only cache, preserving actual raw samples for NMEA TX, gateway JSON, recording and safety monitoring. Fast channels: 15 seconds since last valid sample; depth: 10 seconds; waypoint and weather: 120 seconds. Amber held indicator after normal freshness ends or invalid frames; waypoint marker amber while held. Explicit route termination and a new destination ID clear the old marker. No stale positions for anchor/AIS.
-- Circular damping across north, 80 ms display refresh, existing damping setting retained. Shallower depth is never delayed by damping.
+- Circular damping across north for heading and waypoint, plus held polar performance marker/percentage (real sample recording unchanged). Circular damping across north, 80 ms display refresh, existing damping setting retained. Shallower depth is never delayed by damping.
 - Swipe down on instrument pages for icon-based master setup: IMU/compass, depth offset, display/damping, weather/NMEA, Wi-Fi, sails/polars, diagnostics and system.
 - IMU orientation: all 24 orthogonal board mounts. Select board axes pointing toward bow/up and save. Re-align against a trusted magnetic compass afterwards. Existing alignment is cleared when mounting changes; local heading TX requires alignment. Full hard/soft-iron compass calibration is still not implemented.
 - Experimental: bench/boat test before relying on navigation data. Real AIS target expiry and anchor alarm logic are unchanged.
