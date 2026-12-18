@@ -157,7 +157,7 @@ s=replace(s,'NMEA2000.SetN2kCANMsgBufSize(8)','NMEA2000.SetN2kCANMsgBufSize(24)'
 s=replace(s,'    // Set product information (shows up when other devices query us)','    // Set product information (shows up when other devices query us)\n    const uint64_t chip=ESP.getEfuseMac();\n    char serial[20];snprintf(serial,sizeof serial,"%012llX",(unsigned long long)chip);')
 s=replace(s,'"00000001",','serial,')
 s=replace(s,'"Marine Display",','"MadiGtech Marine Instruments",')
-s=replace(s,'        "1.0.0",                 // Software version','        "0.35",                  // Software version')
+s=replace(s,'        "1.0.0",                 // Software version','        "0.36",                  // Software version')
 s=replace(s,'        1,                       // Unique number','        (uint32_t)((chip^(chip>>21)^(chip>>42))&0x1fffff), // hardware-derived unique number')
 s=replace(s,'    NMEA2000.SetMode(tNMEA2000::N2km_ListenOnly, 25);','    NMEA2000.SetMode(tNMEA2000::N2km_ListenAndNode, 25);\n    NMEA2000.ExtendTransmitMessages(sensorPGNs);')
 p.write_text(s,encoding='utf-8')
@@ -171,3 +171,6 @@ p.write_text(s,encoding='utf-8')
 shutil.copy2(Path(__file__).with_name("WeatherRx.h"),src/"WeatherRx.h")
 
 shutil.copy2(Path(__file__).with_name("SolarTimes.h"),src/"SolarTimes.h")
+
+for name in ("LunarPhase.h","FactoryDefaults.h"):
+    shutil.copy2(Path(__file__).with_name(name),src/name)

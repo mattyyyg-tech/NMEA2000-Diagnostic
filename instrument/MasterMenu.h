@@ -101,7 +101,7 @@ void openMaster(lv_event_t*){
   lv_obj_clear_flag(masterMenu,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
   lv_obj_set_style_pad_all(masterMenu,0,0);lv_obj_set_style_radius(masterMenu,0,0);lv_obj_set_style_border_width(masterMenu,0,0);
   lv_obj_set_style_bg_color(masterMenu,lv_color_hex(AndroidPalette::settings),0);lv_obj_set_style_bg_opa(masterMenu,LV_OPA_COVER,0);
-  text(masterMenu,"MASTER SETUP · V0.35",&inter_24,240,25);
+  text(masterMenu,"MASTER SETUP · V0.36",&inter_24,240,25);
   menuTile(LV_SYMBOL_SETTINGS,"IMU / COMPASS",12,52,openImuMenu);
   menuTile(LV_SYMBOL_DOWN,"DEPTH OFFSET",248,52,openDepth);
   menuTile(LV_SYMBOL_IMAGE,"DISPLAY / DAMPING",12,162,showDisplayMenu);

@@ -1,7 +1,7 @@
 // V0.31: optional local sensor PGNs; never transmit autopilot commands.
 // ST 9-DoF prototype; +Y forward, +X starboard, +Z up subject to bench verification.
 Adafruit_BME280 env;
-int temperatureOffsetTenths=0;float rawTemperature=NAN;
+int temperatureOffsetTenths=FactoryDefaults::temperatureOffsetTenths;float rawTemperature=NAN;
 bool sensorTxEnabled=false,weatherOutside=false;
 // Weather display only: factory Melbourne standard UTC+10 with automatic DST.
 int timeZoneBase=600;bool timeZoneVicDst=true;
@@ -15,7 +15,8 @@ CompassSwing swing;
 lv_obj_t *calPage=nullptr,*calButton=nullptr,*calStatus=nullptr,*calProgress=nullptr,*calEta=nullptr,*calAction=nullptr;
 lv_obj_t *headingLabel=nullptr,*heelLabel=nullptr,*awsLabel=nullptr,*twsLabel=nullptr,*headingNote=nullptr;
 lv_obj_t *roseLabels[2][12]={},*roseTicks[2][72]={},*marks[2][3]={},*redDots[8][13]={};
-lv_obj_t *calHeading=nullptr,*weatherP=nullptr,*weatherT=nullptr,*weatherH=nullptr,*weatherD=nullptr,*weatherChart=nullptr,*weatherSourceLabel=nullptr,*solarRise=nullptr,*solarSet=nullptr,*solarZone=nullptr;
+lv_obj_t *calHeading=nullptr,*weatherP=nullptr,*weatherT=nullptr,*weatherH=nullptr,*weatherD=nullptr,*weatherChart=nullptr,*weatherSourceLabel=nullptr,*solarRise=nullptr,*solarSet=nullptr,*solarZone=nullptr,*moonCanvas=nullptr,*moonName=nullptr,*moonIllum=nullptr;
+constexpr int MoonSize=50;static lv_color_t moonPixels[MoonSize*MoonSize];
 lv_chart_series_t *pressureSeries=nullptr;
 lv_coord_t* pressureHistory=nullptr;lv_obj_t *diagLabel=nullptr;
 lv_obj_t* diagRows[7]={};lv_obj_t* windDiag=nullptr;lv_obj_t *heelBall=nullptr,*heelMarks[19]={};lv_obj_t* heelTrack=nullptr;lv_point_t heelTrackPts[91];lv_obj_t* roseLine[2][72]={};lv_point_t rosePts[2][72][2];lv_obj_t* compassArrow[2]={};lv_point_t compassArrowPts[2][4];
@@ -293,9 +294,11 @@ void buildExtras(){
  auto p=pages[6];buildMainCompass(p);
  // Weather screen, real data only; history stores one sample/minute in RAM.
  p=pages[7];text(p,"BAROMETRIC PRESSURE",&inter_24,240,24);weatherP=text(p,"--",&inter_72,240,78);text(p,"hPa",&inter_24,240,124);
- weatherChart=lv_chart_create(p);lv_obj_set_size(weatherChart,430,135);lv_obj_set_pos(weatherChart,25,140);lv_chart_set_type(weatherChart,LV_CHART_TYPE_LINE);lv_chart_set_point_count(weatherChart,1440);lv_chart_set_range(weatherChart,LV_CHART_AXIS_PRIMARY_Y,9800,10400);lv_chart_set_update_mode(weatherChart,LV_CHART_UPDATE_MODE_SHIFT);pressureSeries=lv_chart_add_series(weatherChart,lv_color_hex(0xffdf00),LV_CHART_AXIS_PRIMARY_Y);pressureHistory=psArray<lv_coord_t>(1440);if(pressureHistory)lv_chart_set_ext_y_array(weatherChart,pressureSeries,pressureHistory);lv_chart_set_all_value(weatherChart,pressureSeries,LV_CHART_POINT_NONE);lv_obj_set_style_bg_color(weatherChart,lv_color_black(),0);lv_obj_set_style_line_width(weatherChart,2,LV_PART_ITEMS);
- weatherSourceLabel=text(p,"24h · WEATHER SOURCE --",&inter_16,240,290);weatherT=text(p,"--",&inter_24,80,345);weatherH=text(p,"--",&inter_24,240,345);weatherD=text(p,"--",&inter_24,400,345);text(p,"AIR TEMP",&inter_16,80,319);text(p,"HUMIDITY",&inter_16,240,319);text(p,"DEW POINT",&inter_16,400,319);
-  text(p,"SUNRISE",&inter_16,120,385,0xffdf00);text(p,"SUNSET",&inter_16,360,385,0xffdf00);solarRise=text(p,"--:--",&inter_24,120,418);solarSet=text(p,"--:--",&inter_24,360,418);solarZone=text(p,"GPS DATE / POSITION REQUIRED",&inter_16,240,454,0xaebbc7);
+ weatherChart=lv_chart_create(p);lv_obj_set_size(weatherChart,430,115);lv_obj_set_pos(weatherChart,25,140);lv_chart_set_type(weatherChart,LV_CHART_TYPE_LINE);lv_chart_set_point_count(weatherChart,1440);lv_chart_set_range(weatherChart,LV_CHART_AXIS_PRIMARY_Y,9800,10400);lv_chart_set_update_mode(weatherChart,LV_CHART_UPDATE_MODE_SHIFT);pressureSeries=lv_chart_add_series(weatherChart,lv_color_hex(0xffdf00),LV_CHART_AXIS_PRIMARY_Y);pressureHistory=psArray<lv_coord_t>(1440);if(pressureHistory)lv_chart_set_ext_y_array(weatherChart,pressureSeries,pressureHistory);lv_chart_set_all_value(weatherChart,pressureSeries,LV_CHART_POINT_NONE);lv_obj_set_style_bg_color(weatherChart,lv_color_black(),0);lv_obj_set_style_line_width(weatherChart,2,LV_PART_ITEMS);
+ weatherSourceLabel=text(p,"24h · WEATHER SOURCE --",&inter_16,240,267);weatherT=text(p,"--",&inter_24,80,316);weatherH=text(p,"--",&inter_24,240,316);weatherD=text(p,"--",&inter_24,400,316);text(p,"AIR TEMP",&inter_16,80,290);text(p,"HUMIDITY",&inter_16,240,290);text(p,"DEW POINT",&inter_16,400,290);
+  text(p,"SUNRISE",&inter_16,120,350,0xffdf00);text(p,"SUNSET",&inter_16,360,350,0xffdf00);solarRise=text(p,"--:--",&inter_24,120,375);solarSet=text(p,"--:--",&inter_24,360,375);solarZone=text(p,"GPS DATE / POSITION REQUIRED",&inter_16,240,402,0xaebbc7);
+  moonCanvas=lv_canvas_create(p);lv_canvas_set_buffer(moonCanvas,moonPixels,MoonSize,MoonSize,LV_IMG_CF_TRUE_COLOR);lv_obj_set_pos(moonCanvas,32,423);lv_obj_clear_flag(moonCanvas,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_flag(moonCanvas,LV_OBJ_FLAG_GESTURE_BUBBLE);lv_canvas_fill_bg(moonCanvas,lv_color_black(),LV_OPA_COVER);
+  moonName=text(p,"MOON PHASE --",&inter_16,270,434,0xffdf00);moonIllum=text(p,"WAITING FOR GPS DATE",&inter_16,270,456,0xaebbc7);
  p=pages[8];text(p,"SENSOR DIAGNOSTICS",&inter_24,240,35);
  const char* names[]={"ST IMU ATTITUDE","WEATHER SOURCE","NMEA WIND · 130306","GPS · 129026","DEPTH · 128267","WAYPOINT · 129284","MAG HEADING"};
  for(int i=0;i<7;i++){int y=88+i*51;auto l=text(p,names[i],&inter_16,240,y);lv_obj_align(l,LV_ALIGN_TOP_LEFT,20,y-10);diagRows[i]=text(p,"--",&inter_24,240,y);lv_obj_align(diagRows[i],LV_ALIGN_TOP_RIGHT,-20,y-13);}
@@ -319,10 +322,30 @@ WeatherView weatherView(uint32_t now,const Nav& n){
  v.network=(!isfinite(lp)&&isfinite(v.p))||(!isfinite(lt)&&isfinite(v.t))||(!isfinite(lr)&&isfinite(v.rh))||(!isfinite(ld)&&isfinite(v.dew));
  return v;
 }
+void renderMoon(uint32_t now,const Solar::Gps& gps){
+ static int64_t lastMinute=-1;static bool lastValid=false;
+ bool valid=gps.clockSeen&&Solar::recent(now,gps.clockAt,Solar::clockLimit);
+ int64_t minute=valid?gps.utcNow(now)/60:-1;
+ if(lastMinute==minute&&lastValid==valid)return;lastMinute=minute;lastValid=valid;
+ if(!valid){lv_canvas_fill_bg(moonCanvas,lv_color_black(),LV_OPA_COVER);lv_label_set_text(moonName,"MOON PHASE --");lv_label_set_text(moonIllum,"WAITING FOR GPS DATE");}
+ else{
+  auto m=Lunar::calculate(gps.utcNow(now));char b[40];snprintf(b,sizeof b,"MOON · %s",m.name);lv_label_set_text(moonName,b);
+  snprintf(b,sizeof b,"~%d%% ILLUMINATED",int(lround(m.illumination*100)));lv_label_set_text(moonIllum,b);
+  // Schematic southern-hemisphere view (Melbourne); phase is globally the same.
+  auto bg=lv_color_black(),light=lv_color_hex(tint(0xf6e3b5)),dark=lv_color_hex(tint(0x283545)),edge=lv_color_hex(tint(0x77889a));
+  for(int y=0;y<MoonSize;y++)for(int x=0;x<MoonSize;x++){
+   double xx=(x-24.5)/22.,yy=(y-24.5)/22.;double rr=xx*xx+yy*yy;
+   moonPixels[y*MoonSize+x]=rr>1?bg:rr>.90?edge:Lunar::lit(xx,yy,m.phase,true)?light:dark;
+  }
+  lv_obj_invalidate(moonCanvas);
+ }
+ lv_obj_update_layout(moonName);lv_obj_set_pos(moonName,270-lv_obj_get_width(moonName)/2,434-lv_obj_get_height(moonName)/2);
+ lv_obj_update_layout(moonIllum);lv_obj_set_pos(moonIllum,270-lv_obj_get_width(moonIllum)/2,456-lv_obj_get_height(moonIllum)/2);
+}
 void renderSolar(uint32_t now,const Solar::Gps& gps){
  static int lastDay=-1,lastZone=9999;static double lastLat=NAN,lastLon=NAN;static Solar::Events events;
  static uint32_t lastCheck=0;
- if(lastCheck&&uint32_t(now-lastCheck)<1000)return;lastCheck=now;
+ if(lastCheck&&uint32_t(now-lastCheck)<1000)return;lastCheck=now;renderMoon(now,gps);
  if(!gps.ready(now)){
   lv_label_set_text(solarRise,"--:--");lv_label_set_text(solarSet,"--:--");
   lv_label_set_text(solarZone,"GPS DATE / POSITION REQUIRED");
@@ -339,7 +362,7 @@ void renderSolar(uint32_t now,const Solar::Gps& gps){
   else snprintf(b,sizeof b,"TODAY · UTC%c%02d:%02d%s",zone<0?'-':'+',abs(zone)/60,abs(zone)%60,held?" / GPS HELD":"");
   lv_label_set_text(solarZone,b);
  }
- lv_obj_update_layout(solarRise);lv_obj_update_layout(solarSet);lv_obj_set_pos(solarRise,120-lv_obj_get_width(solarRise)/2,418-lv_obj_get_height(solarRise)/2);lv_obj_set_pos(solarSet,360-lv_obj_get_width(solarSet)/2,418-lv_obj_get_height(solarSet)/2);center(solarZone,454);
+ lv_obj_update_layout(solarRise);lv_obj_update_layout(solarSet);lv_obj_set_pos(solarRise,120-lv_obj_get_width(solarRise)/2,375-lv_obj_get_height(solarRise)/2);lv_obj_set_pos(solarSet,360-lv_obj_get_width(solarSet)/2,375-lv_obj_get_height(solarSet)/2);center(solarZone,402);
 }
 void updateExtras(uint32_t now,const Nav& n,float mag,float aws,float awa,float tws,float twa,float sog){
  lastSog=isfinite(sog)?sog*KNOTS:NAN;bool local=localHeadingValid(now),att=isfinite(displayHeel);
@@ -352,8 +375,8 @@ void updateExtras(uint32_t now,const Nav& n,float mag,float aws,float awa,float 
  auto p=lv_scr_act();
  if(p==pages[6]){drawMainCompass(now,n,mag,aws,awa,tws,twa,att);
  }else if(p==pages[7]){
- labelValue(weatherP,78,"%.1f",w.p);char b[24];snprintf(b,sizeof b,isfinite(w.t)?"%.1f C":"--",w.t);lv_label_set_text(weatherT,b);snprintf(b,sizeof b,isfinite(w.rh)?"%.0f %%":"--",w.rh);lv_label_set_text(weatherH,b);snprintf(b,sizeof b,isfinite(w.dew)?"%.1f C":"--",w.dew);lv_label_set_text(weatherD,b);lv_obj_update_layout(weatherT);lv_obj_update_layout(weatherH);lv_obj_update_layout(weatherD);lv_obj_align(weatherT,LV_ALIGN_TOP_LEFT,80-lv_obj_get_width(weatherT)/2,333);lv_obj_align(weatherH,LV_ALIGN_TOP_LEFT,240-lv_obj_get_width(weatherH)/2,333);lv_obj_align(weatherD,LV_ALIGN_TOP_LEFT,400-lv_obj_get_width(weatherD)/2,333);
- lv_label_set_text(weatherSourceLabel,w.local&&w.network?"24h · LOCAL + NMEA 2000":w.network?"24h · NMEA 2000":w.local?(gatewayClient()?"24h · WI-FI":"24h · LOCAL SENSOR"):"24h · WEATHER DATA LOST");center(weatherSourceLabel,290);renderSolar(now,rawDisplayNav.solarGps);
+ labelValue(weatherP,78,"%.1f",w.p);char b[24];snprintf(b,sizeof b,isfinite(w.t)?"%.1f C":"--",w.t);lv_label_set_text(weatherT,b);snprintf(b,sizeof b,isfinite(w.rh)?"%.0f %%":"--",w.rh);lv_label_set_text(weatherH,b);snprintf(b,sizeof b,isfinite(w.dew)?"%.1f C":"--",w.dew);lv_label_set_text(weatherD,b);lv_obj_update_layout(weatherT);lv_obj_update_layout(weatherH);lv_obj_update_layout(weatherD);lv_obj_align(weatherT,LV_ALIGN_TOP_LEFT,80-lv_obj_get_width(weatherT)/2,304);lv_obj_align(weatherH,LV_ALIGN_TOP_LEFT,240-lv_obj_get_width(weatherH)/2,304);lv_obj_align(weatherD,LV_ALIGN_TOP_LEFT,400-lv_obj_get_width(weatherD)/2,304);
+ lv_label_set_text(weatherSourceLabel,w.local&&w.network?"24h · LOCAL + NMEA 2000":w.network?"24h · NMEA 2000":w.local?(gatewayClient()?"24h · WI-FI":"24h · LOCAL SENSOR"):"24h · WEATHER DATA LOST");center(weatherSourceLabel,267);renderSolar(now,rawDisplayNav.solarGps);
  }else if(p==pages[8]){
  auto& r=rawDisplayNav;auto rw=weatherView(now,r);bool valid[]={imuSeen&&now-imuStamp<350,isfinite(rw.p)||isfinite(rw.t)||isfinite(rw.rh),fresh(r.wind,now)&&isfinite(r.wind.a)&&isfinite(r.wind.b),fresh(r.gps,now),fresh(r.depth,now),fresh(r.waypoint,now)};
  for(int i=0;i<6;i++){lv_label_set_text(diagRows[i],valid[i]?"VALID":"LOST");lv_obj_set_style_text_color(diagRows[i],lv_color_hex(tint(valid[i]?0x55e47d:0xff4a52)),0);lv_obj_align(diagRows[i],LV_ALIGN_TOP_RIGHT,-20,75+i*51);}
