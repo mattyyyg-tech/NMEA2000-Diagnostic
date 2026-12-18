@@ -1,6 +1,15 @@
 {
-  "latest": "0.36",
+  "latest": "0.37",
   "releases": [
+    {
+      "version": "0.37",
+      "description": "Preserves V0.36 weather, timezone and calibration presets. Corrects loss of compass heading when a chartplotter waypoint uses an unmatched heading reference; displays the waypoint bearing separately if conversion is unavailable. Experimental; bench-test before navigation use.",
+      "manifest": "manifest-v037.json",
+      "binary": "instrument-v0.37-d95fe1fa5820.bin",
+      "sha256": "d95fe1fa582025bd1cdecabb8aa9ba39a04d1f0e6230fdb7cb2ac9438c852c4d",
+      "size": 2881600,
+      "checksum": "SHA256-v037.txt"
+    },
     {
       "version": "0.36",
       "description": "Includes the V0.35 waypoint restoration and GPS sunrise/sunset with Melbourne time settings; adds lunar phase and illuminated fraction plus factory keel -1.4 m and master local air temperature -10 C starting offsets. Experimental; verify before use as a navigation source.",
@@ -36,15 +45,6 @@
       "sha256": "7b32dced2d898ee60e801bb7d94435e6c5a0f49d73b1433db70780155e7ba5f2",
       "size": 2858880,
       "checksum": "SHA256-v033.txt"
-    },
-    {
-      "version": "0.32",
-      "description": "Independent weather sensor validity, legacy PGN 130310, staggered weather transmission and send counters. Retains V0.31 heading and temperature correction. Experimental; verify before use as navigation source.",
-      "manifest": "manifest-v032.json",
-      "binary": "instrument-v0.32-ea05c384f056.bin",
-      "sha256": "ea05c384f05676b3618ffbce46e41dbff8083c07d54ebe0838e2707bd4467c6e",
-      "size": 2856960,
-      "checksum": "SHA256-v032.txt"
     }
   ]
 }

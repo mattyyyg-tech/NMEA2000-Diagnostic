@@ -1,0 +1,16 @@
+{
+  "name": "Marine Instruments V0.37 (heading priority regression fix)",
+  "version": "0.37",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "instrument-v0.37-d95fe1fa5820.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}
