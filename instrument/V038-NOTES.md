@@ -4,3 +4,5 @@
 - Retain real sample freshness through isolated IMU read failures, report max poll gap, magnetic sample age and I2C errors. Steady recovery warnings and separate depth/SOG status; competing invalid or alternate depth talkers cannot displace a fresh selected source. Do not treat held readings as fresh or bridge depth-history gaps.
 - Receive heel/roll from NMEA PGN 127257 when there is no live local heel. Continue sending local (not received) attitude with transmit switch enabled; diagnostic TX counts. Corrected magnetic heading broadcast maintained.
 - Existing weather, calibration offsets and waypoint behavior retained. SD preset backup deferred at user request. Bench-test before navigation use.
+
+- Local host regression tests passed; trigger full firmware CI.
