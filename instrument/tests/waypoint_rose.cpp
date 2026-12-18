@@ -35,13 +35,30 @@ int main(){
  cache.accept({NAN,0,1,0,22,true},10,10000);
  a=cache.view(10001,0,0);assert(a.active&&!a.held&&fabs(a.bearing-90)<.01);
  auto choice=chooseWaypointRose(55,NAN,90,NAN,NAN,55,true);
- assert(!choice.mode.headingUp&&choice.mode.ref==0&&!choice.local&&waypointAngle(choice.mode,90,NAN,NAN)==90);
+ assert(choice.mode.headingUp&&choice.mode.ref==1&&choice.local&&choice.mode.rotation==55&&std::isnan(waypointAngle(choice.mode,90,NAN,NAN)));
  choice=chooseWaypointRose(55,60,90,NAN,NAN,55,true);
  assert(choice.mode.headingUp&&choice.mode.ref==0&&waypointAngle(choice.mode,90,NAN,NAN)==30);
  choice=chooseWaypointRose(55,NAN,90,NAN,10,55,true);
  assert(choice.local&&choice.mode.ref==1&&waypointAngle(choice.mode,90,NAN,10)==25);
  choice=chooseWaypointRose(NAN,NAN,90,NAN,NAN,55,false);
- assert(!choice.mode.headingUp&&!choice.local&&choice.mode.ref==0);
+ assert(choice.mode.headingUp&&choice.local&&choice.mode.ref==1&&choice.mode.rotation==55);
  choice=chooseWaypointRose(NAN,NAN,NAN,75,NAN,55,false);
- assert(!choice.mode.headingUp&&!choice.local&&choice.mode.ref==1);
+ assert(choice.mode.headingUp&&choice.local&&choice.mode.ref==1);
+ // A true-north waypoint from the plotter cannot erase an available local or network heading.
+ choice=chooseWaypointRose(NAN,NAN,270,NAN,NAN,55,true);
+ assert(choice.local&&choice.mode.headingUp&&choice.mode.rotation==55&&std::isnan(waypointAngle(choice.mode,270,NAN,NAN)));
+ choice=chooseWaypointRose(55,NAN,270,NAN,NAN,NAN,false);
+ assert(choice.mode.headingUp&&!choice.local&&choice.mode.ref==1&&std::isnan(waypointAngle(choice.mode,270,NAN,NAN)));
+ choice=chooseWaypointRose(NAN,55,NAN,270,NAN,NAN,false);
+ assert(choice.mode.headingUp&&!choice.local&&choice.mode.ref==0&&std::isnan(waypointAngle(choice.mode,NAN,270,NAN)));
+ choice=chooseWaypointRose(NAN,NAN,270,NAN,NAN,NAN,false);
+ assert(!choice.mode.headingUp&&!choice.local&&choice.mode.ref==0&&waypointAngle(choice.mode,270,NAN,NAN)==270);
+ choice=chooseWaypointRose(NAN,NAN,270,NAN,10,55,true);
+ assert(choice.local&&choice.mode.headingUp&&waypointAngle(choice.mode,270,NAN,10)==205);
+ choice=chooseWaypointRose(95,NAN,NAN,NAN,NAN,55,false);
+ assert(choice.mode.headingUp&&!choice.local&&choice.mode.rotation==95);
+ choice=chooseWaypointRose(NAN,NAN,NAN,NAN,NAN,55,false);
+ assert(choice.mode.headingUp&&choice.local);
+ choice=chooseWaypointRose(NAN,NAN,NAN,270,NAN,NAN,false);
+ assert(!choice.mode.headingUp&&choice.mode.ref==1&&waypointAngle(choice.mode,NAN,270,NAN)==270);
 }

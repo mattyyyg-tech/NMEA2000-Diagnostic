@@ -1,8 +1,8 @@
-name: Build Marine Instruments V0.36 lunar weather and calibration presets
+name: Build Marine Instruments V0.37 heading priority regression fix
 on:
   workflow_dispatch:
   push:
-    branches: [instruments-v036-lunar-weather]
+    branches: [instruments-v037-heading-priority]
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
         run: g++ -std=c++11 -Wall -Wextra instrument/tests/wind_fields.cpp -o /tmp/wind_fields && /tmp/wind_fields
       - name: Test AIS relative-motion CPA
         run: g++ -std=c++11 -Wall -Wextra instrument/tests/ais_cpa.cpp -o /tmp/ais_cpa && /tmp/ais_cpa
-      - name: Test waypoint decoding and north-up transitions
+      - name: Test waypoint reference and heading priority regression
         run: g++ -std=c++11 -Wall -Wextra instrument/tests/waypoint_rose.cpp -o /tmp/waypoint_rose && /tmp/waypoint_rose
       - name: Test tilt compensated heading, offset and freshness
         run: g++ -std=c++11 -Wall -Wextra instrument/tests/st_heading.cpp -o /tmp/st_heading && /tmp/st_heading
@@ -58,12 +58,12 @@ jobs:
           Path('out/SHA256SUMS.txt').write_text(sha+'  instrument-full.bin\n')
           for n in ('LICENSE.md','THIRD-PARTY-NOTICES.md'):
               shutil.copyfile(Path('upstream')/n,Path('out')/n)
-          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.36 (experimental)','version':'0.36','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=036','offset':0}]}]},indent=2))
+          Path('out/manifest.json').write_text(json.dumps({'name':'Marine Instruments V0.37 (experimental)','version':'0.37','new_install_prompt_erase':True,'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':'instrument-full.bin?v=036','offset':0}]}]},indent=2))
           print('Verified SHA256:',sha)
           PY
           git -C upstream rev-parse HEAD > out/upstream-commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: marine-instruments-v036-lunar-weather-test
+          name: marine-instruments-v037-heading-priority-test
           path: out/
           if-no-files-found: error

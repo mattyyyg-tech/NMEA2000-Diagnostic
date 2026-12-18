@@ -82,17 +82,21 @@ struct WaypointDisplayCache {
 struct WaypointRoseChoice {RoseMode mode;bool local;};
 inline WaypointRoseChoice chooseWaypointRose(float mag,float trueH,float bt,float bm,float variation,float local,bool aligned){
  const bool target=std::isfinite(bt)||std::isfinite(bm);
- if(!target){
-  if(std::isfinite(local))return {{true,1,roseWrap(local)},true};
-  return {chooseRose(mag,trueH,bt,bm,variation),false};
+ // Prefer a verified heading in the same reference as the waypoint, when possible.
+ if(target){
+  if(aligned&&std::isfinite(local)&&std::isfinite(waypointAngle({true,1,local},bt,bm,variation)))
+   return {{true,1,roseWrap(local)},true};
+  if(std::isfinite(mag)&&std::isfinite(waypointAngle({true,1,mag},bt,bm,variation)))
+   return {{true,1,roseWrap(mag)},false};
+  if(std::isfinite(trueH)&&std::isfinite(waypointAngle({true,0,trueH},bt,bm,variation)))
+   return {{true,0,roseWrap(trueH)},false};
  }
- // Prefer a calibrated local or network heading only when its frame matches the target.
- if(aligned&&std::isfinite(local)&&std::isfinite(waypointAngle({true,1,local},bt,bm,variation)))
-  return {{true,1,roseWrap(local)},true};
- if(std::isfinite(mag)&&std::isfinite(waypointAngle({true,1,mag},bt,bm,variation)))
-  return {{true,1,roseWrap(mag)},false};
- if(std::isfinite(trueH)&&std::isfinite(waypointAngle({true,0,trueH},bt,bm,variation)))
-  return {{true,0,roseWrap(trueH)},false};
- // Do not plot a true bearing on a magnetic heading or use unaligned IMU heading.
- return {{false,uint8_t(std::isfinite(bt)||std::isfinite(variation)?0:1),0},false};
+ // Heading has priority: an unmatched waypoint must never force a valid heading
+ // into north-up. Show the raw waypoint bearing separately when no safe conversion exists.
+ if(aligned&&std::isfinite(local))return {{true,1,roseWrap(local)},true};
+ if(std::isfinite(mag))return {{true,1,roseWrap(mag)},false};
+ if(std::isfinite(trueH))return {{true,0,roseWrap(trueH)},false};
+ // Local unaligned data is a clearly labelled display-only preview, not a nav source.
+ if(std::isfinite(local))return {{true,1,roseWrap(local)},true};
+ return {chooseRose(NAN,NAN,bt,bm,variation),false};
 }

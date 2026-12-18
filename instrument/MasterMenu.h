@@ -101,7 +101,7 @@ void openMaster(lv_event_t*){
   lv_obj_clear_flag(masterMenu,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
   lv_obj_set_style_pad_all(masterMenu,0,0);lv_obj_set_style_radius(masterMenu,0,0);lv_obj_set_style_border_width(masterMenu,0,0);
   lv_obj_set_style_bg_color(masterMenu,lv_color_hex(AndroidPalette::settings),0);lv_obj_set_style_bg_opa(masterMenu,LV_OPA_COVER,0);
-  text(masterMenu,"MASTER SETUP · V0.36",&inter_24,240,25);
+  text(masterMenu,"MASTER SETUP · V0.37",&inter_24,240,25);
   menuTile(LV_SYMBOL_SETTINGS,"IMU / COMPASS",12,52,openImuMenu);
   menuTile(LV_SYMBOL_DOWN,"DEPTH OFFSET",248,52,openDepth);
   menuTile(LV_SYMBOL_IMAGE,"DISPLAY / DAMPING",12,162,showDisplayMenu);
@@ -118,12 +118,12 @@ void openMaster(lv_event_t*){
 void updateHoldNotice(){
  auto p=lv_scr_act();
  const bool eligible=p==pages[0]||p==pages[1]||p==pages[4]||p==pages[5]||p==pages[6]||p==pages[7]||p==pages[10];
- const bool relevant=p==pages[0]||p==pages[1]?windHeld:p==pages[4]?(depthHeld||speedHeld):p==pages[5]?polarHeld:p==pages[6]?(windHeld||headingHeld||localHeadingHeld||heelHeld||waypointHeld):p==pages[7]?weatherHeld:p==pages[10]?(windHeld||headingHeld||speedHeld||depthHeld||polarHeld):false;
+ const bool relevant=p==pages[0]||p==pages[1]?windHeld:p==pages[4]?(depthHeld||speedHeld):p==pages[5]?polarHeld:p==pages[6]?(windHeld||selectedHeadingHeld||variationHeld||heelHeld||waypointHeld):p==pages[7]?weatherHeld:p==pages[10]?(windHeld||headingHeld||speedHeld||depthHeld||polarHeld):false;
  if(!holdNotice){holdNotice=text(lv_layer_top(),"HELD DATA - CHECK SOURCE",&inter_16,240,9,0xffbb45);lv_obj_set_style_bg_color(holdNotice,lv_color_black(),0);lv_obj_set_style_bg_opa(holdNotice,LV_OPA_COVER,0);lv_obj_clear_flag(holdNotice,LV_OBJ_FLAG_CLICKABLE);}
  // Setup panels should never be covered by a data warning.
  hide(holdNotice,!eligible||!relevant||(masterMenu&&!lv_obj_has_flag(masterMenu,LV_OBJ_FLAG_HIDDEN))||
   (controls&&!lv_obj_has_flag(controls,LV_OBJ_FLAG_HIDDEN))||(depthPanel&&!lv_obj_has_flag(depthPanel,LV_OBJ_FLAG_HIDDEN))||
   (imuMenu&&!lv_obj_has_flag(imuMenu,LV_OBJ_FLAG_HIDDEN))||(alignPanel&&!lv_obj_has_flag(alignPanel,LV_OBJ_FLAG_HIDDEN))||
   (sensorPanel&&!lv_obj_has_flag(sensorPanel,LV_OBJ_FLAG_HIDDEN))||(timePanel&&!lv_obj_has_flag(timePanel,LV_OBJ_FLAG_HIDDEN))||gwPanel||(wardrobe&&!lv_obj_has_flag(wardrobe,LV_OBJ_FLAG_HIDDEN)));
- if(!lv_obj_has_flag(holdNotice,LV_OBJ_FLAG_HIDDEN)){lv_obj_move_foreground(holdNotice);center(holdNotice,9);}
+ if(!lv_obj_has_flag(holdNotice,LV_OBJ_FLAG_HIDDEN)){lv_label_set_text(holdNotice,p==pages[6]?(selectedHeadingHeld?"HELD HEADING - CHECK SOURCE":waypointHeld?"HELD WAYPOINT - CHECK SOURCE":variationHeld?"HELD VARIATION - CHECK SOURCE":heelHeld?"HELD HEEL - CHECK SOURCE":"HELD WIND - CHECK SOURCE"):"HELD DATA - CHECK SOURCE");lv_obj_move_foreground(holdNotice);center(holdNotice,9);}
 }

@@ -83,7 +83,7 @@ bool angleOK(uint16_t v){return v<=62832;}
 float wrap(float a){a=fmodf(a,360.0f);return a<0?a+360:a;}
 bool fresh(const Sample& s,uint32_t now){return s.valid&&uint32_t(now-s.at)<5000;}
 void store(Sample& s,float a,float b,float c,bool valid){s.a=a;s.b=b;s.c=c;s.valid=valid;s.at=millis();if(valid){s.good=true;s.goodA=a;s.goodB=b;s.goodC=c;s.goodAt=s.at;}}
-bool displayHeld=false,waypointHeld=false,headingHeld=false,depthHeld=false,windHeld=false,speedHeld=false,weatherHeld=false,heelHeld=false,polarHeld=false;
+bool displayHeld=false,waypointHeld=false,headingHeld=false,selectedHeadingHeld=false,variationHeld=false,depthHeld=false,windHeld=false,speedHeld=false,weatherHeld=false,heelHeld=false,polarHeld=false;
 Sample bufferedSample(const Sample& src,uint32_t now,uint32_t limit,bool& held){
  Sample r=src;
  if(!fresh(src,now)&&src.good&&DisplayBuffer::recent(now,src.goodAt,limit)){
@@ -92,13 +92,13 @@ Sample bufferedSample(const Sample& src,uint32_t now,uint32_t limit,bool& held){
  return r;
 }
 Nav displayNav(const Nav& raw,uint32_t now){
- Nav v=raw;displayHeld=waypointHeld=headingHeld=depthHeld=windHeld=speedHeld=weatherHeld=heelHeld=polarHeld=false;
+ Nav v=raw;displayHeld=waypointHeld=headingHeld=selectedHeadingHeld=variationHeld=depthHeld=windHeld=speedHeld=weatherHeld=heelHeld=polarHeld=false;
  auto b=[&](Sample& out,const Sample& in,uint32_t limit,bool& flag){out=bufferedSample(in,now,limit,flag);};
  b(v.wind,raw.wind,DisplayBuffer::FastHold,windHeld);if((!isfinite(v.wind.a)||!isfinite(v.wind.b))&&raw.wind.good&&isfinite(raw.wind.goodA)&&isfinite(raw.wind.goodB)&&DisplayBuffer::recent(now,raw.wind.goodAt,DisplayBuffer::FastHold)){v.wind.a=raw.wind.goodA;v.wind.b=raw.wind.goodB;v.wind.valid=true;v.wind.at=now;windHeld=true;}
  b(v.windTrueBoat,raw.windTrueBoat,DisplayBuffer::FastHold,windHeld);
  b(v.windTrueWater,raw.windTrueWater,DisplayBuffer::FastHold,windHeld);
  b(v.heading,raw.heading,DisplayBuffer::FastHold,headingHeld);
- b(v.variation,raw.variation,DisplayBuffer::FastHold,headingHeld);
+ b(v.variation,raw.variation,DisplayBuffer::FastHold,variationHeld);
  b(v.gps,raw.gps,DisplayBuffer::FastHold,speedHeld);
  b(v.waterSpeed,raw.waterSpeed,DisplayBuffer::FastHold,speedHeld);
  b(v.depth,raw.depth,DisplayBuffer::DepthHold,depthHeld);
@@ -117,7 +117,7 @@ Nav displayNav(const Nav& raw,uint32_t now){
  b(v.airHumidity,raw.airHumidity,DisplayBuffer::WeatherHold,weatherHeld);
  b(v.baroPressure,raw.baroPressure,DisplayBuffer::WeatherHold,weatherHeld);
  b(v.dewPoint,raw.dewPoint,DisplayBuffer::WeatherHold,weatherHeld);
- displayHeld|=waypointHeld||headingHeld||depthHeld||windHeld||speedHeld||weatherHeld;
+ displayHeld|=waypointHeld||headingHeld||variationHeld||depthHeld||windHeld||speedHeld||weatherHeld;
  return v;
 }
 float mix(float a,float b,float f){return a+(b-a)*f;}
@@ -178,7 +178,7 @@ void noGoChange(lv_event_t* e){
 void buildControls(){
  controls=lv_obj_create(lv_layer_top());lv_obj_set_size(controls,480,480);lv_obj_set_pos(controls,0,0);lv_obj_clear_flag(controls,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
  lv_obj_set_style_radius(controls,0,0);lv_obj_set_style_border_width(controls,0,0);lv_obj_set_style_pad_all(controls,0,0);lv_obj_set_style_bg_color(controls,lv_color_black(),0);lv_obj_set_style_bg_opa(controls,LV_OPA_COVER,0);lv_obj_add_event_cb(controls,controlGesture,LV_EVENT_GESTURE,nullptr);
- text(controls,"DISPLAY SETTINGS · V0.36",&inter_24,240,24);
+ text(controls,"DISPLAY SETTINGS · V0.37",&inter_24,240,24);
  text(controls,"PALETTE",&inter_16,80,70);auto mode=lv_dropdown_create(controls);lv_dropdown_set_options(mode,"DAY\nDUSK\nNIGHT AMBER");lv_dropdown_set_selected(mode,paletteMode);lv_obj_set_size(mode,230,42);lv_obj_set_pos(mode,224,48);lv_obj_add_event_cb(mode,selectPalette,LV_EVENT_VALUE_CHANGED,nullptr);
  text(controls,"LONG DISTANCE",&inter_16,110,117);auto dist=lv_switch_create(controls);lv_obj_set_size(dist,82,38);lv_obj_set_pos(dist,372,99);if(distanceMode)lv_obj_add_state(dist,LV_STATE_CHECKED);lv_obj_add_event_cb(dist,selectDistance,LV_EVENT_VALUE_CHANGED,nullptr);
  char b[40];snprintf(b,sizeof b,"BRIGHTNESS %u%%",unsigned(brightness));brightnessLabel=text(controls,b,&inter_16,240,153);
@@ -630,14 +630,14 @@ void instrument_receive(uint32_t p,const uint8_t* b,int len,uint8_t source){
  else if(w.reference==3||w.reference==4){auto t=decodeRelativeTrueWind130306(b,len);auto& dst=t.reference==4?live.windTrueWater:live.windTrueBoat;store(dst,t.speed,t.angle,0,isfinite(t.speed)&&isfinite(t.angle));}}
  else if(p==129284){auto w=decode129284(b,len);live.waypointPackets++;live.wpCache.accept(w,source,millis());if(w.id<0xfffffffdU&&w.id!=live.waypointId){live.waypoint=Sample{};live.waypointLat=live.waypointLon=NAN;live.waypointId=w.id;}if(w.valid){if(isfinite(w.lat)&&isfinite(w.lon)){live.waypointLat=w.lat;live.waypointLon=w.lon;}else if(!isfinite(w.bearing)){live.waypointLat=live.waypointLon=NAN;}}store(live.waypoint,w.bearing,w.ref,0,w.valid);}
  else if(p==129283&&len>=2&&((b[1]>>6)&3)==1){live.wpCache.terminate(source);live.waypoint=Sample{};live.waypointId=0xffffffffu;live.waypointLat=live.waypointLon=NAN;}
- else if(p==127250&&len>=8){auto h=u16(b+1);int16_t v=int16_t(u16(b+5));unsigned ref=b[7]&3;store(live.heading,h*.0001f/RAD,ref,v<32766? v*.0001f/RAD:NAN,angleOK(h)&&ref<=1);}
+ else if(p==127250&&len>=8){auto h=u16(b+1);int16_t v=int16_t(u16(b+5));unsigned ref=b[7]&3;store(live.heading,h*.0001f/RAD,ref,v>=-31416&&v<=31416? v*.0001f/RAD:NAN,angleOK(h)&&ref<=1);}
  else if(p>=130310&&p<=130316){auto w=WeatherRx::decode(p,b,len);
   if(isfinite(w.temp))store(live.airTemp,w.temp,0,0,true);
   if(isfinite(w.rh))store(live.airHumidity,w.rh,0,0,true);
   if(isfinite(w.pressure))store(live.baroPressure,w.pressure,0,0,true);
   if(isfinite(w.dew))store(live.dewPoint,w.dew,0,0,true);
  }
- else if(p==127258&&len>=6){int16_t v=int16_t(u16(b+4));store(live.variation,v*.0001f/RAD,0,0,v<32766);}
+ else if(p==127258&&len>=6){int16_t v=int16_t(u16(b+4));store(live.variation,v*.0001f/RAD,0,0,v>=-31416&&v<=31416);}
  else if(p==129026&&len>=6){auto c=u16(b+2),s=u16(b+4);store(live.gps,angleOK(c)?c*.0001f/RAD:NAN,s*.01f,b[1]&3,s<65534);}
  else if(p==129025&&len>=8){double lat=int32_t(u32(b))*1e-7,lon=int32_t(u32(b+4))*1e-7;store(live.position,lat,lon,0,fabs(lat)<=90&&fabs(lon)<=180);}
  else if(p==128259&&len>=3){auto v=u16(b+1);store(live.waterSpeed,v*.01f,0,0,v<65534);}
